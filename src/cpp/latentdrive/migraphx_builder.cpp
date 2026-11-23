@@ -5,6 +5,7 @@
 
 #include "engine_builder.hpp"
 #include "migraphx_support.hpp"
+#include "model_preparation.hpp"
 
 namespace model::planner {
 
@@ -13,8 +14,22 @@ bool BuildEngine(const BuildParams &params) {
     if (params.onnx_path.empty() || params.engine_path.empty()) throw std::runtime_error("ONNX and artifact paths required");
     if (params.prec != kFP32 && params.prec != kFP16) throw std::runtime_error("unsupported MIGraphX precision");
     const auto                  model_sha = migraphx_support::Sha256(params.onnx_path);
+    nlohmann::json              provenance{{"model_sha256", model_sha}};
+    const std::filesystem::path preparation_path(params.onnx_path + ".rewrite.json");
+    if (std::filesystem::exists(preparation_path)) {
+      std::ifstream sidecar(preparation_path);
+      provenance["model_preparation"] = nlohmann::json::parse(sidecar);
+      ReferenceModelSha256(provenance);
+    }
     const auto architecture = migraphx_support::Architecture();
-    const char *matrix_ops = "dot";
+    // Use the faster routing only with the qualified preparation and device IO.
+    // SDK environment options are process-wide.
+    const bool fused_routing = architecture == "gfx950" && params.device_io &&
+                               provenance.contains("model_preparation") &&
+                               provenance.at("model_preparation").at("recipe") == kTailPreparationRecipe;
+    const char *matrix_ops = fused_routing
+                                 ? "dot,fused_dot,!convolution,!fused_convolution"
+                                 : "dot";
     struct DefaultRouting {
       explicit DefaultRouting(bool should_reset) : reset(should_reset) {}
       DefaultRouting(const DefaultRouting &)            = delete;
@@ -56,6 +71,7 @@ bool BuildEngine(const BuildParams &params) {
     nlohmann::json metadata{{"schema", "latentdrive-migraphx-v1"}, {"backend", "migraphx"}, {"model_sha256", model_sha}, {"artifact_sha256", migraphx_support::Sha256(temporary)}, {"source_onnx", params.onnx_path}, {"architecture", architecture}, {"migraphx_version", LATENTDRIVE_MIGRAPHX_VERSION}, {"hip_runtime_version", migraphx_support::RuntimeVersion()}, {"precision", params.prec == kFP32 ? "fp32" : "fp16"}, {"offload_copy", !params.device_io}, {"fast_math", fast_math}, {"exhaustive_tune", params.exhaustive_tune}, {"video_shape", contract.video.lengths()}, {"status_shape", contract.status.lengths()}, {"plan_shape", contract.plan.lengths()}};
     if (params.device_io) metadata["output_parameter"] = "main:#output_0";
     if (params.prec == kFP16) metadata["quantized_ops"] = {"all"};
+    if (provenance.contains("model_preparation")) metadata["model_preparation"] = provenance.at("model_preparation");
     for (const char *name : {"MIGRAPHX_MLIR_USE_SPECIFIC_OPS", "MIGRAPHX_DISABLE_MLIR",
                              "MIGRAPHX_DISABLE_PASSES", "MIGRAPHX_GPU_OPTIONS", "MIGRAPHX_GPU_COMPILE_PARALLEL",
                              "MIGRAPHX_SKIP_BENCHMARKING", "MIGRAPHX_SET_GEMM_PROVIDER",

@@ -27,6 +27,12 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(test_model_provenance "${LATENTDRIVE_ROOT}/tests/test_model_provenance.cpp")
+  target_include_directories(test_model_provenance PRIVATE "${LATENTDRIVE_ROOT}/include/latentdrive"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  target_compile_features(test_model_provenance PRIVATE cxx_std_17)
+  target_link_libraries(test_model_provenance PRIVATE nlohmann_json::nlohmann_json)
+  add_test(NAME test_model_provenance COMMAND test_model_provenance)
   find_package(Python3 3.11 COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
     add_executable(test_main_planner
@@ -34,6 +40,14 @@ if(BUILD_TESTING)
     target_link_libraries(test_main_planner PRIVATE latentdrive_cpu gflags nlohmann_json::nlohmann_json)
     add_test(NAME test_planner_failure COMMAND "${Python3_EXECUTABLE}"
       "${LATENTDRIVE_ROOT}/tests/test_planner_failure.py" "$<TARGET_FILE:test_main_planner>")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import numpy, onnx, onnxruntime"
+      RESULT_VARIABLE PREPARATION_TEST_DEPENDENCIES OUTPUT_QUIET ERROR_QUIET)
+    if(PREPARATION_TEST_DEPENDENCIES EQUAL 0)
+      add_test(NAME test_model_preparation COMMAND "${Python3_EXECUTABLE}"
+        "${LATENTDRIVE_ROOT}/tests/test_model_preparation.py")
+    else()
+      message(STATUS "Skipping test_model_preparation: Python needs numpy, onnx and onnxruntime")
+    endif()
   endif()
   foreach(TEST_NAME test_status_builder test_view_window)
     add_executable(${TEST_NAME} "${LATENTDRIVE_ROOT}/tests/${TEST_NAME}.cpp")

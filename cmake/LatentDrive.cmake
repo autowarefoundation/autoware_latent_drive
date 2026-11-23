@@ -1,5 +1,11 @@
 include_guard(GLOBAL)
 get_filename_component(LATENTDRIVE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+# Embed the same model registry consumed by the Python preparation command.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${LATENTDRIVE_ROOT}/config/model_preparation.json")
+file(READ "${LATENTDRIVE_ROOT}/config/model_preparation.json" LATENTDRIVE_MODEL_PREPARATION_DATA)
+configure_file("${LATENTDRIVE_ROOT}/cmake/model_preparation_data.hpp.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/generated/model_preparation_data.hpp" @ONLY)
 set(LATENTDRIVE_BACKEND "TENSORRT" CACHE STRING "Inference backend: TENSORRT or MIGRAPHX")
 set_property(CACHE LATENTDRIVE_BACKEND PROPERTY STRINGS TENSORRT MIGRAPHX)
 if(NOT LATENTDRIVE_BACKEND MATCHES "^(TENSORRT|MIGRAPHX)$")
