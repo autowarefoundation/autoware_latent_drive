@@ -152,6 +152,10 @@ bool BuildEngine(const BuildParams &params) {
     }
   }
 
+  if (params.prec == kFP32) {
+    config->clearFlag(BuilderFlag::kTF32);
+  }
+
   LOG("Building the %s engine, this takes a minute or two...",
       params.prec == kFP16 ? "fp16" : "fp32");
   const auto build_start = std::chrono::steady_clock::now();
