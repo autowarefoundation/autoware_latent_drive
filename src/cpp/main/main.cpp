@@ -42,12 +42,20 @@ DEFINE_string(mode, "",
               "Operating mode (options: build-engine, run-package, visualize)");
 
 // Network flags
-DEFINE_string(engine_file, "", "Path to a serialized TensorRT engine");
+DEFINE_string(engine_file, "", "Path to a serialized planner artifact");
 DEFINE_string(onnx_file, "", "Path to the ONNX export (build-engine mode)");
+#ifdef LATENTDRIVE_BACKEND_MIGRAPHX
+DEFINE_string(prec, "fp16", "MIGraphX precision: fp16 (default) or fp32");
+DEFINE_bool(exhaustive_tune, false, "Benchmark more MIGraphX kernel and GEMM candidates during artifact build");
+DEFINE_bool(device_io, false, "Use explicit device buffers and pinned host staging for MIGraphX");
+#else
 DEFINE_string(prec, "fp16", "Engine precision (options: fp32, fp16)");
+#endif
+#ifndef LATENTDRIVE_BACKEND_MIGRAPHX
 DEFINE_bool(pure_fp16, false,
             "Disable the fp32 pin on the planner stage (NOT the validated "
             "recipe; one golden sample lands 0.4 mm over tolerance)");
+#endif
 
 // Input data flags
 DEFINE_string(package_dir, "", "Path to the hand-off test package (workspace/)");
@@ -815,18 +823,28 @@ static int Visualize() {
   return 0;
 }
 
-// @brief: This function builds the engine from the ONNX export through the
-// TensorRT C++ API -- the in-framework equivalent of the trtexec recipe
+// Compile the ONNX export with the selected backend.
 static int BuildEngine() {
   if (FLAGS_onnx_file.empty()) {
     LOGE("--mode=build-engine requires --onnx_file");
     return 2;
   }
+#ifdef LATENTDRIVE_BACKEND_MIGRAPHX
+  if (FLAGS_prec != "fp32" && FLAGS_prec != "fp16") {
+    LOGE("MIGraphX --prec must be fp32 or fp16");
+    return 2;
+  }
+#endif
   planner::BuildParams params;
   params.onnx_path        = FLAGS_onnx_file;
   params.engine_path      = FLAGS_engine_file;
   params.prec             = planner::GetPrecision(FLAGS_prec);
+#ifdef LATENTDRIVE_BACKEND_MIGRAPHX
+  params.exhaustive_tune = FLAGS_exhaustive_tune;
+  params.device_io = FLAGS_device_io;
+#else
   params.pin_planner_fp32 = !FLAGS_pure_fp16;
+#endif
   return planner::BuildEngine(params) ? 0 : 1;
 }
 
