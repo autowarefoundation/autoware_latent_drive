@@ -3,18 +3,18 @@
 <package format="3">
   <name>autoware_latent_drive</name>
   <version>1.0.1</version>
-  <description>Open-loop rosbag replay of the LatentDrive TensorRT planner, the plan drawn on the front camera.</description>
+  <description>Recorded-data replay of the LatentDrive planner with TensorRT or MIGraphX inference.</description>
   <maintainer email="cld-jixin.han@tier4.jp">Jixin Han</maintainer>
   <license>Proprietary</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <depend>autoware_cuda_dependency_meta</depend>
   <depend>rclcpp</depend>
   <depend>sensor_msgs</depend>
   <depend>nav_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>tf2_ros</depend>
+  <depend condition="$LATENTDRIVE_BACKEND != MIGRAPHX">autoware_cuda_dependency_meta</depend>
 
   <exec_depend>ros2bag</exec_depend>
   <exec_depend>rosbag2_py</exec_depend>

@@ -101,6 +101,8 @@ inline void SaveNpy(const std::string &path, const float *data,
   std::size_t numel = 1;
   for (const auto s : shape) numel *= s;
   file.write(reinterpret_cast<const char *>(data), numel * sizeof(float));
+  file.close();
+  if (!file) LOGF("Cannot finish writing %s", path.c_str());
 }
 
 }  // namespace utils

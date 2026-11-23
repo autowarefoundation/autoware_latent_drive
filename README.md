@@ -1,9 +1,13 @@
 # autoware_latent_drive
 
-TensorRT C++ inference for **LatentDrive**, a camera-only end-to-end planner: the last 2 s of front-camera
+C++ inference for **LatentDrive**, a camera-only end-to-end planner: the last 2 s of front-camera
 video, six points along the route and the ego motion in, a 4 s ego trajectory out, at 10 Hz. A library with
 no ROS dependency, an offline sample and a ROS 2 node that replays a rosbag and draws the plan on the front
 camera.
+
+TensorRT is the default backend for NVIDIA GPUs. The optional ROCm/MIGraphX backend supports AMD
+MI350X/MI350P (`gfx950`) and Radeon AI Pro R9700S (`gfx1201`). Both use the same planner API and samples;
+select the backend at build time.
 
 **LatentDrive is built on a latent world model.** Its video encoder is a V-JEPA ViT-L, a self-supervised world
 model that learns how driving scenes look and evolve by predicting masked parts of the video in its own latent
@@ -32,14 +36,12 @@ The models are on Hugging Face: [`AutowareFoundation/latent_drive`](https://hugg
 | Three cameras | front, front-left, front-right | `camfront3-rptw-lane2-e1.onnx` |
 | One camera | front | `camfront-rptw-lane2-e1.onnx` |
 
-TensorRT engines are built locally, on the GPU that runs them (below).
+Both backends use these ONNX models. Build TensorRT engines (`.engine`) or MIGraphX artifacts (`.mxr`
+with a `.mxr.json` sidecar) locally for the GPU and inference SDK that will run them.
 
 ## Quick start
 
-Needs an NVIDIA GPU, Docker and the
-[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
-Everything runs in the public Autoware development image `core-devel-cuda-jazzy` (ROS 2 jazzy, CUDA 13.0,
-TensorRT 10.13). CUDA 13.0 needs NVIDIA driver 580 or newer on the host.
+Download the shared models first, then follow the NVIDIA or AMD build instructions below.
 
 ```bash
 git clone https://github.com/autowarefoundation/autoware_latent_drive.git
@@ -47,7 +49,16 @@ cd autoware_latent_drive
 pip install -U huggingface_hub
 hf download AutowareFoundation/latent_drive --revision v1.0.0 --local-dir models/onnx/latent_drive \
   --exclude "media/*" --exclude replay.mp4
+```
 
+### NVIDIA (TensorRT, default)
+
+Needs an NVIDIA GPU, Docker and the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+Everything runs in the public Autoware development image `core-devel-cuda-jazzy` (ROS 2 jazzy, CUDA 13.0,
+TensorRT 10.13). CUDA 13.0 needs NVIDIA driver 580 or newer on the host.
+
+```bash
 # a shell in the container, this repository at /workspace and a rosbag at /bag
 docker pull ghcr.io/autowarefoundation/autoware:core-devel-cuda-jazzy
 xhost +local:docker                                          # for the replay window
@@ -65,7 +76,18 @@ scripts/build.sh models/onnx/latent_drive/camfront-rptw-lane2-e1.onnx   # one ca
 
 A `build/` configured before `CMakeLists.txt` moved to `core/` makes CMake stop with "does not match the source". Delete it once.
 
+### AMD (ROCm/MIGraphX)
+
+Follow the [ROCm build and usage guide](docs/rocm.md) for the AMD Docker image, core and ROS builds
+with `-DLATENTDRIVE_BACKEND=MIGRAPHX`, and model compilation. It uses Core SDK 10.2 and MIGraphX 2.19
+on `gfx950` or `gfx1201`, with Docker and a compatible AMD GPU driver on the host.
+Rotary model preparation is optional.
+
 ## Run
+
+The examples below use the NVIDIA build and `.engine` paths. For AMD, use the binaries and `.mxr`
+artifacts from the [ROCm guide](docs/rocm.md). When using `samples/rosbag/run_replay.sh` with the AMD
+ROS build, set `INSTALL` to its install directory (for example, `export INSTALL="$PWD/ros2/install-rocm"`).
 
 Both samples need a rosbag recorded on a LatentDrive run: the cameras (`camera0`, `camera3`, `camera4`),
 `/localization/kinematic_state`, `/localization/acceleration`, `/tf_static`, the front `camera_info` and the
@@ -74,7 +96,7 @@ route points the vehicle fed its model (`/tensorrt_e2e/debug/latentdrive/route_p
 **Rosbag replay** ([`samples/rosbag`](samples/rosbag)): play the bag, plan on every front frame and draw the plan
 on the front camera, in a window and an mp4.
 
-The image uses CycloneDDS, which needs the [DDS settings of Autoware](https://docs.autoware.org/main/installation/additional-settings-for-developers/network-configuration/dds-settings/) on the host. The replay is made for Fast DDS, which needs no host settings. Select it before the replay:
+The NVIDIA image uses CycloneDDS, which needs the [DDS settings of Autoware](https://docs.autoware.org/main/installation/additional-settings-for-developers/network-configuration/dds-settings/) on the host. The replay is made for Fast DDS, which needs no host settings. Select it before the replay:
 
 ```bash
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
@@ -105,11 +127,14 @@ build/bin/latentdrive-sample-clip --engine_file=models/engine/camfront3-rptw-lan
 | `status` | `[1, 16]` | route points 5, 10, 15, 20, 30, 50 m ahead (x/10, y/10, ego frame), then v_fwd, v_left, a_fwd, a_left |
 | `plan` | `[1, 40, 3]` | x forward, y left [m], heading [rad] in the ego frame, 0.1 s … 4.0 s |
 
-The view count, the route point count and the waypoint count are read from the engine, so one binary serves
-every checkpoint.
+The view count, the route point count and the waypoint count are read from the model artifact, so one binary
+per backend serves both published checkpoints.
 
 ## More
 
+- [`docs/rocm.md`](docs/rocm.md): AMD backend build and usage on
+  MI350X/MI350P (`gfx950`) and R9700S (`gfx1201`), using ROCm 10.2
+  and MIGraphX 2.19
 - [`docs/details.md`](docs/details.md): native build, the `latentdrive-trt` binary, the input contract in
   detail, the status builder, the library API and the code layout
 - [`samples/rosbag`](samples/rosbag), [`samples/sample_data`](samples/sample_data),

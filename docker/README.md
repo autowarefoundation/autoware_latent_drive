@@ -2,8 +2,9 @@
 
 LatentDrive-TRT builds and runs inside the **pilot-auto.xx1** deployment
 container, so the engine is built and executed against the exact CUDA 12.8 /
-TensorRT 10.8 libraries the vehicle runs. This is the recommended (and only
-supported) way to build and run the framework.
+TensorRT 10.8 libraries the vehicle runs. These instructions cover NVIDIA.
+The AMD environment and its qualification status are in
+[`docs/rocm.md`](../docs/rocm.md).
 
 | | |
 |---|---|
@@ -69,7 +70,8 @@ ctest --test-dir build --output-on-failure
 ```
 
 fp16 with the planner stage pinned to fp32 (the validated recipe). `--prec=fp32`
-builds the control engine; `--pure_fp16` disables the pin (fails validation).
+builds a full FP32 control engine (TF32 disabled); `--pure_fp16` disables the pin
+(fails validation). Rebuild existing FP32 engines to apply this change.
 Takes ~1 min on an RTX 4090.
 
 The same command builds the two-view export

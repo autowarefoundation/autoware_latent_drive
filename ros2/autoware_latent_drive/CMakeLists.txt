@@ -14,40 +14,14 @@ find_package(nav_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs highgui videoio)
-find_package(CUDAToolkit REQUIRED)
 
 # ============================================================================
 # LatentDrive core (the inference/visualizer library, from the parent repo)
 # ============================================================================
-# Compile the core sources directly rather than depending on the gflags app; the
-# repo root is two levels up from this package
-set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-set(CUDA_DIR "/usr/local/cuda")
-
-if(NOT TENSORRT_ROOT AND DEFINED ENV{TENSORRT_ROOT})
-  set(TENSORRT_ROOT $ENV{TENSORRT_ROOT})
-endif()
-find_path(TENSORRT_INCLUDE_DIR NvInfer.h HINTS ${TENSORRT_ROOT} PATH_SUFFIXES include)
-find_library(NVINFER_LIB nvinfer HINTS ${TENSORRT_ROOT} PATH_SUFFIXES lib lib64)
-find_library(NVONNXPARSER_LIB nvonnxparser HINTS ${TENSORRT_ROOT} PATH_SUFFIXES lib lib64)
-if(NOT TENSORRT_INCLUDE_DIR OR NOT NVINFER_LIB OR NOT NVONNXPARSER_LIB)
-  message(FATAL_ERROR "TensorRT not found (set -DTENSORRT_ROOT=/path/to/TensorRT)")
-endif()
-
-file(GLOB CORE_SRC
-  ${REPO_ROOT}/src/cpp/common/*.cpp
-  ${REPO_ROOT}/src/cpp/latentdrive/*.cpp
-  ${REPO_ROOT}/src/cpp/visualizer/*.cpp)
-add_library(latentdrive_core STATIC ${CORE_SRC})
-target_include_directories(latentdrive_core PUBLIC
-  ${REPO_ROOT}/include/common
-  ${REPO_ROOT}/include/latentdrive
-  ${REPO_ROOT}/include/visualizer
-  ${REPO_ROOT}/include/utils
-  ${TENSORRT_INCLUDE_DIR}
-  ${CUDA_DIR}/include)
-target_link_libraries(latentdrive_core
-  ${NVINFER_LIB} ${NVONNXPARSER_LIB} CUDA::cudart ${OpenCV_LIBS})
+# Share source selection and backend dependencies with the offline build.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/LatentDrive.cmake")
+latentdrive_add_cpu_library(latentdrive_cpu)
+latentdrive_add_inference_library(latentdrive_core latentdrive_cpu)
 
 # ============================================================================
 # ROS 2 node
