@@ -3,10 +3,6 @@
 
 #include <stdarg.h>
 
-#include <memory>
-
-#include "NvInfer.h"
-
 #define LOGD(...) logger::Logger::LogInfo(logger::Level::kDEBUG, __VA_ARGS__)
 #define LOGV(...) logger::Logger::LogInfo(logger::Level::kVERB, __VA_ARGS__)
 #define LOG(...) logger::Logger::LogInfo(logger::Level::kINFO, __VA_ARGS__)
@@ -35,15 +31,9 @@ enum class Level : int {
   kDEBUG = 5
 };
 
-// @brief This customize Logger class. Can be used to log information.
-// Can be used as a macro or as a instance. The instance form also implements
-// nvinfer1::ILogger, so TensorRT messages go through the same channel.
-// The logging level can be modified dynamically by changing the g_k_level
-class Logger : public nvinfer1::ILogger {
+// Shared logging has no inference SDK dependency.
+class Logger {
  public:
-  Logger(){};
-  explicit Logger(Level level);
-
   // @brief: This function is generate logging information depending on the
   // format. This function is set as a static function since it will be called
   // from macro, which won't create an object
@@ -56,26 +46,13 @@ class Logger : public nvinfer1::ILogger {
   // the logging when the level is smaller than the pre-defined logging level.
   static void LogInfo(Level level, const char *format, ...);
 
-  // @brief: This function is used to override the virtual function in ILogger
-  void log(Severity severity, const char *msg) noexcept override;
-
-  // @brief: This function is used to get Level from nv severity level
-  static Level GetLevel(Severity severity);
-
   // The static variable to control every logger instance level
   static Level g_k_level;
 
- private:
-  // The private variable to control the instance level
-  Level level_ = Level::kINFO;
 };
 
 // @brief: This function is used to set logging level globally
 void SetLogLevel(Level level);
-
-// @brief: This function is used as a function to provide
-// interface to generate Logger object
-std::shared_ptr<Logger> CreateLogger(Level level);
 
 };  // namespace logger
 
