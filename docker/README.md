@@ -2,8 +2,9 @@
 
 LatentDrive-TRT builds and runs inside the **pilot-auto.xx1** deployment
 container, so the engine is built and executed against the exact CUDA 12.8 /
-TensorRT 10.8 libraries the vehicle runs. This is the recommended (and only
-supported) way to build and run the framework.
+TensorRT 10.8 libraries the vehicle runs. These instructions cover NVIDIA.
+The AMD environment and its qualification status are in
+[`docs/rocm.md`](../docs/rocm.md).
 
 | | |
 |---|---|

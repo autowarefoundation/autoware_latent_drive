@@ -1,0 +1,43 @@
+FROM rocm/dev-ubuntu-24.04@sha256:5ed1362ea542a928651e4c710b44024ebe98870f74159cb70f0265aec8ef0abe AS core
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ARG MIGRAPHX_VERSION=2.19.0-1
+ARG GPU_ARCH=gfx950
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl gnupg cmake g++ ninja-build python3 python3-venv \
+      libopencv-dev libgflags-dev nlohmann-json3-dev libssl-dev \
+    && mkdir -p /etc/apt/keyrings \
+    && curl -fsSL https://stable.repo.amd.com/rocm/gpg/packages.gpg \
+      | gpg --batch --yes --dearmor -o /etc/apt/keyrings/amdrocm.gpg \
+    && printf '%s\n' \
+      'deb [arch=amd64 signed-by=/etc/apt/keyrings/amdrocm.gpg] https://stable.repo.amd.com/rocm/migraphx/packages/ubuntu2404/ stable main' \
+      > /etc/apt/sources.list.d/amdrocm-migraphx.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
+      amdrocm-core10.2-${GPU_ARCH}=10.2.0-2 \
+    && apt-get install -y --no-install-recommends \
+      amdrocm10-migraphx=${MIGRAPHX_VERSION} amdrocm10-migraphx-dev=${MIGRAPHX_VERSION} \
+      amdrocm-core-sdk10.2-${GPU_ARCH}=10.2.0-2 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV ROCM_PATH=/opt/rocm/core-10.2
+ENV MIGRAPHX_PATH=/opt/rocm/extras-10
+ENV PATH=/opt/rocm/extras-10/bin:/opt/rocm/core-10.2/bin:$PATH
+ENV LD_LIBRARY_PATH=/opt/rocm/extras-10/lib:/opt/rocm/core-10.2/lib
+ENV CMAKE_PREFIX_PATH=/opt/rocm/extras-10:/opt/rocm/core-10.2
+
+WORKDIR /workspace
+CMD ["/bin/bash"]
+
+FROM core AS ros
+RUN curl -fsSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key \
+      -o /usr/share/keyrings/ros-archive-keyring.gpg \
+    && printf '%s\n' \
+      'deb [arch=amd64 signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu noble main' \
+      > /etc/apt/sources.list.d/ros2.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
+      ros-jazzy-ros-base ros-jazzy-tf2-ros ros-jazzy-tf2-msgs \
+      ros-jazzy-rosbag2-py ros-jazzy-rosbag2-storage-mcap \
+      python3-colcon-common-extensions python3-yaml \
+    && rm -rf /var/lib/apt/lists/*
+ENV ROS_DISTRO=jazzy
