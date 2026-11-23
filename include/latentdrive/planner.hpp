@@ -14,7 +14,7 @@ namespace model {
 namespace planner {
 
 // @brief `Planner` class is a interface class, which only exposure the
-// `Forward` pass of the e2e planner engine. TensorRT/CUDA types stay inside
+// `Forward` pass of the e2e planner engine. Backend SDK types stay inside
 // the implementation, so a consumer (the ROS 2 node, the visualizer tools)
 // only links against this header
 class Planner {
@@ -25,13 +25,13 @@ class Planner {
   // @brief: Run one plan. `in_video` is the normalized CHW window
   // (oldest..newest) of every view the engine takes, laid out as NumViews()
   // contiguous [3, 4, 256, 512] blocks (view 0 first) -- VideoNumel() floats.
-  // It is copied into the pinned input buffer before the H2D -> enqueueV3 ->
+  // It is copied into the reusable input buffer before the accelerator inference ->
   // D2H round trip (synchronized on return). `in_status` is the encoded
-  // status (EgoStatus::Encode), StatusDim() floats; a status of another size
-  // is refused with an error and an empty trajectory
+  // status (EgoStatus::Encode), StatusDim() floats. Invalid input or any
+  // inference failure returns an empty trajectory; callers must check it.
   virtual common::Trajectory Forward(const float *in_video, const std::vector<float> &in_status) = 0;
 
-  // @brief: Zero-copy path. Write the window straight into the pinned buffer
+  // @brief: Write the window straight into the reusable buffer
   // returned by `VideoInput` (e.g. window->Assemble(planner->VideoInput()))
   // and call `ForwardPrepared`, saving one 6 MB-per-view host memcpy per step
   virtual float             *VideoInput()                                         = 0;

@@ -253,18 +253,19 @@ static void StreamClip(const fs::path &clip_dir, model::planner::Planner &planne
     timer.StartCpu();
     const common::Trajectory pred = planner.ForwardPrepared(status);
     timer.StopCpu("enqueue");
+    if (pred.empty()) LOGF("Inference failed at step %zu", k);
 
     on_step(k, steps[k], status, pred, camera);
   }
 }
 
-// @brief: This function is used to warm the engine up so cuda runtime
+// @brief: This function is used to warm the engine up so accelerator runtime
 // initialization does not pollute the first timed samples
 static void Warmup(model::planner::Planner &planner) {
   const std::vector<float> zeros(planner.VideoNumel(), 0.f);
   const std::vector<float> status(static_cast<std::size_t>(planner.StatusDim()), 0.f);
   for (int i = 0; i < 10; ++i) {
-    planner.Forward(zeros.data(), status);
+    if (planner.Forward(zeros.data(), status).empty()) LOGF("Planner warmup failed");
   }
 }
 
@@ -332,6 +333,7 @@ static int RunPackage() {
       continue;
     }
     const common::Trajectory traj = planner_ptr->Forward(video.data.data(), status.data);
+    if (traj.empty()) LOGF("Inference failed for %s", sample_dir.c_str());
     utils::SaveNpy((sample_dir / FLAGS_out_name).string(), &traj[0].x,
                    {num_waypoints, 3});
 
@@ -709,7 +711,7 @@ static int Visualize() {
                std::vector<cv::Scalar>                 cols;
                // `phase` is optional -- the newer whole-scene exports drop it
                rows.push_back({"LatentDrive",
-                               cv::format("TRT fp16 %dv  %s  %zu/%d  %s", planner_ptr->NumViews(),
+                               cv::format("%dv  %s  %zu/%d  %s", planner_ptr->NumViews(),
                                           FLAGS_clip.c_str(), k,
                                           sequence["n_steps"].get<int>() - 1,
                                           step.value("phase", std::string()).c_str())});
@@ -830,7 +832,7 @@ static int BuildEngine() {
 
 int main(int argc, char *argv[]) {
   gflags::SetUsageMessage(
-      "LatentDrive e2e planner TensorRT tools\n"
+      "LatentDrive e2e planner tools\n"
       "  --mode=build-engine --onnx_file=O   --engine_file=E       ONNX -> engine\n"
       "  --mode=run-package  --engine_file=E --package_dir=DIR     validate + benchmark\n"
       "  --mode=visualize    --engine_file=E --package_dir=DIR     camera overlay + BEV video\n"

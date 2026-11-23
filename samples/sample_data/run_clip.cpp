@@ -48,7 +48,8 @@
 
 namespace fs = std::filesystem;
 
-DEFINE_string(engine_file, "", "Serialized TensorRT engine (latentdrive-trt --mode=build-engine)");
+DEFINE_string(engine_file, "", "Serialized planner artifact from the selected backend");
+DEFINE_string(output_dir, "", "Plan output directory (default: input clip directory)");
 DEFINE_string(clip_dir, "", "Clip directory written by export_clip.py");
 DEFINE_string(route_source, "",
               "recorded: the vehicle's route points (route_points.npy); file: build them from route.npy. "
@@ -275,8 +276,11 @@ int main(int argc, char **argv) {
     const auto               t0   = std::chrono::steady_clock::now();
     const common::Trajectory plan = planner->ForwardPrepared(st.ego.Encode());
     engine_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-    if (plan.empty()) return 1;
-    plans.insert(plans.end(), &plan[0].x, &plan[0].x + plan.size() * 3);
+    if (plan.size() != static_cast<std::size_t>(planner->NumWaypoints()) ||
+        !std::all_of(plan.begin(), plan.end(), [](const common::Waypoint &p) {
+          return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.heading);
+        })) return 1;
+    for (const auto &point : plan) plans.insert(plans.end(), {point.x, point.y, point.heading});
     stamps.push_back(static_cast<float>(t));
     ++planned;
 
@@ -298,10 +302,12 @@ int main(int argc, char **argv) {
 
   // --- outputs ---
   const std::string stem = fs::path(FLAGS_engine_file).stem().string();
-  const fs::path    out  = clip_dir / ("plans_" + stem + ".npy");
+  const fs::path output = FLAGS_output_dir.empty() ? clip_dir : fs::path(FLAGS_output_dir);
+  fs::create_directories(output);
+  const fs::path    out  = output / ("plans_" + stem + ".npy");
   if (planned > 0) {
     utils::SaveNpy(out.string(), plans.data(), {planned, static_cast<std::size_t>(planner->NumWaypoints()), 3});
-    utils::SaveNpy((clip_dir / ("plans_" + stem + "_t.npy")).string(), stamps.data(), {planned});
+    utils::SaveNpy((output / ("plans_" + stem + "_t.npy")).string(), stamps.data(), {planned});
   }
   std::sort(engine_ms.begin(), engine_ms.end());
   LOG("%zu plans -> %s (%zu warm-up steps, %zu skipped, %zu blank side-view slots)", planned, out.c_str(), warmup,
@@ -311,5 +317,5 @@ int main(int argc, char **argv) {
         engine_ms[std::min(engine_ms.size() - 1, engine_ms.size() * 95 / 100)]);
   }
   if (writer.isOpened()) LOG("video -> %s", FLAGS_out_video.c_str());
-  return 0;
+  return planned > 0 ? 0 : 1;
 }

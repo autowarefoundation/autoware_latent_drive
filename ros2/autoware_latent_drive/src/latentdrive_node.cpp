@@ -184,7 +184,11 @@ class LatentDriveNode : public rclcpp::Node {
     // warmup so the first real inference is not slow
     const std::vector<float> zeros(planner_->VideoNumel(), 0.f);
     const std::vector<float> zero_status(static_cast<std::size_t>(planner_->StatusDim()), 0.f);
-    for (int i = 0; i < 5; ++i) planner_->Forward(zeros.data(), zero_status);
+    for (int i = 0; i < 5; ++i) {
+      if (planner_->Forward(zeros.data(), zero_status).empty()) {
+        throw std::runtime_error("planner warmup failed");
+      }
+    }
 
     // Each camera gets its own callback group, spun by its own single-threaded
     // executor on its own thread: the JPEG decodes and the preprocessing of
@@ -366,6 +370,7 @@ class LatentDriveNode : public rclcpp::Node {
     for (const auto &p : m->poses) points.push_back({p.position.x, p.position.y});
     route_points_.emplace_back(stamp_s, std::move(points));
     while (route_points_.size() > 50) route_points_.pop_front();
+    Stage(false);
   }
 
   // @brief: the recorded route points nearest in time to `stamp_s`. The
@@ -471,7 +476,11 @@ class LatentDriveNode : public rclcpp::Node {
     // thread. If that thread is still busy with the previous plan, this one
     // replaces the job it has not started yet ---
     spare_video_.resize(planner_->VideoNumel());
-    window_->Assemble(spare_video_.data());
+    const auto assembled = window_->Assemble(spare_video_.data());
+    if (!assembled.ok) {
+      Skip(assembled.reason);
+      return;
+    }
     if (sel.worst_view_offset_s > worst_view_offset_s_) worst_view_offset_s_ = sel.worst_view_offset_s;
     filled_ += sel.filled.size();
     pending_->status = std::move(st);
@@ -482,7 +491,7 @@ class LatentDriveNode : public rclcpp::Node {
     plan_cv_.notify_one();
   }
 
-  // @brief: the planning thread. It owns the engine's pinned input buffer:
+  // @brief: the planning thread. It owns the engine's reusable input buffer:
   // the staged window is copied in and the inference runs without holding
   // plan_mutex_, so camera frames keep flowing into the window meanwhile
   void PlanLoop() {
@@ -507,8 +516,12 @@ class LatentDriveNode : public rclcpp::Node {
       {
         std::lock_guard<std::mutex> lock(plan_mutex_);
         if (spare_video_.empty()) spare_video_ = std::move(job.video);  // reuse the allocation
-        if (plan.empty()) {
-          Skip("the engine refused the status");
+        if (plan.size() != static_cast<std::size_t>(planner_->NumWaypoints()) ||
+            !std::all_of(plan.begin(), plan.end(), [](const common::Waypoint &p) {
+              return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.heading);
+            })) {
+          ++skipped_;
+          RCLCPP_ERROR(get_logger(), "invalid inference output at %.6f", job.pending.stamp_s);
           continue;
         }
         planned = ++planned_;
@@ -517,19 +530,19 @@ class LatentDriveNode : public rclcpp::Node {
         filled = filled_;
         worst_view_offset_s = worst_view_offset_s_;
       }
-      const common::Trajectory &shown = Smoothed(plan, job.pending.stamp);
       PublishPlan(plan, job.pending);
+      const common::Trajectory &shown = Smoothed(plan, job.pending.stamp);
 
       // Drawing costs more than the inference does; the viz thread does it.
       // The mailbox holds one job: if drawing falls behind, the pending frame
       // is replaced rather than queued, so the overlay stays live and the
       // planning loop never waits. `frame` is a cv::Mat, so this shares
       // rather than copies
-      {
+      if (show_window_ || !out_video_.empty()) {
         std::lock_guard<std::mutex> lock(viz_mutex_);
         viz_job_ = VizJob{job.pending.frame, shown, job.pending.status.ego, job.filled};
+        viz_cv_.notify_one();
       }
-      viz_cv_.notify_one();
 
       RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000,
                            "planning: v=%.1f m/s  |4s|=%.1f m  engine %.1f ms  (%d view%s, side views "
@@ -659,7 +672,7 @@ class LatentDriveNode : public rclcpp::Node {
     // km/h on the overlay, as a driver would read it; the log line stays in
     // m/s, the unit the model and the odometry work in
     cv::putText(image,
-                cv::format("LatentDrive TRT %dv  v %.1f km/h  |4s| %.1f m%s", num_views_, speed * 3.6f, reach,
+                cv::format("LatentDrive %dv  v %.1f km/h  |4s| %.1f m%s", num_views_, speed * 3.6f, reach,
                            job.filled ? "  (blank side view)" : ""),
                 {12, 28}, cv::FONT_HERSHEY_DUPLEX, 0.7, {230, 230, 230}, 1, cv::LINE_AA);
 
