@@ -1,0 +1,24 @@
+# carla_canvas configuration: the Sim-Auto world model (cosmos-canvas, FlashDreams engine) renders camera0 and only
+# camera0, and publishes it on Autoware's topic. Both the interface (which spawns camera0) and the scenario runner
+# (which ticks) load carla_canvas with this file, so every tick waits until camera0 is rendered (carla_canvas
+# protocol 3). Replace the <...> values.
+renderer:
+  backend: cosmos_canvas.sim_auto:Cosmos3Renderer
+  endpoint: localhost:50051
+  startup_timeout: 900
+  timeout: 600
+  options:
+    checkpoint: <local snapshot of nvidia/Cosmos3-Nano-Sim-Auto>
+    engine: flashdreams
+    cameras: [camera_front_wide_120fov]
+    caption: "A forward-facing dashcam view shows the ego vehicle traveling along a wide urban avenue toward a signalized intersection. The scene unfolds under a bright blue sky full of white clouds in clear daytime. The road surface is dry, with a double yellow center line, white dashed lane lines and a stop line before the intersection, and the open sea is visible at the far end of the street.\n\nA light-blue sedan is parked at the right curb ahead of the ego vehicle, and a few cars cross the intersection in the distance. Low and mid-rise buildings with colorful banners line both sides, with trees, street lamps, trash bins and blue construction fences along the sidewalks. Traffic lights stand at the corners of the intersection.\n\nAs the clip progresses, the ego vehicle passes the parked sedan, crosses the stop line and drives straight through the intersection, maintaining its lane at a steady speed. The traffic lights remain unchanged, and no pedestrians or cyclists are visible. The overall scene suggests a calm urban driving environment with light traffic."
+    horizon_seconds: 90
+    seed: 0
+    resolution: '480'
+    record_dir: <directory for the generated frames and the world model's control images, or remove>
+    actors: ['vehicle.*', 'walker.pedestrian.*']
+sensors:
+- {type: sensor.camera.rgb, role_name: camera0}
+ros:
+  backend: rclpy
+  publish_clock: false
