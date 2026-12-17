@@ -127,6 +127,21 @@ class RoutePointTracker:
         along = float(np.dot(ego_xy - self.route_1m[s], seg)) / length if length > 0.0 else 0.0
         return float(s) + along
 
+    def locate_m(self, xy: np.ndarray, from_m: float = 0.0) -> float:
+        """Metres along the route to the point nearest xy among those at or after from_m (never before from_m),
+        with its offset along the route; 0 without a route."""
+        n = len(self.route_1m)
+        if n < 2:
+            return 0.0
+        xy = np.asarray(xy, np.float64)
+        lo = min(max(int(math.floor(from_m)), 0), n - 1)
+        s = lo + int(np.argmin(np.hypot(*(self.route_1m[lo:] - xy).T)))
+        a, b = (s, s + 1) if s + 1 < n else (s - 1, s)
+        seg = self.route_1m[b] - self.route_1m[a]
+        length = float(np.hypot(*seg))
+        along = float(np.dot(xy - self.route_1m[s], seg)) / length if length > 0.0 else 0.0
+        return max(float(s) + along, from_m)
+
     def points(self, ego_xy: np.ndarray) -> Optional[np.ndarray]:
         """[K, 2] map-frame route points for the ego at ego_xy, or None without a route."""
         if len(self.route_1m) == 0:

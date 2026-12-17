@@ -56,10 +56,13 @@ def test_turn_attributes_and_route_lanelets(tmp_path):
     path.write_text(OSM)
     lanelets = LaneletCenterlines(str(path))
     assert lanelets.turn_direction(100) == "left" and lanelets.turn_direction(101) is None
-    route = lanelets.route_lanelets([100, 101, 999])  # 999 is not in the map
-    assert len(route) == 2
-    assert abs(route[0].length_m - 10.0) < 1e-9 and route[0].turn_direction == "left"
-    assert route[0].turn_signal_distance_m == 12.5 and route[1].turn_signal_distance_m is None
+    from autoware_latent_drive_bridge.route_points import RoutePointTracker
+    tracker = RoutePointTracker()
+    tracker.set_route(lanelets.route_polyline([100]))
+    route = lanelets.route_lanelets([100, 999], tracker)  # 999 is not in the map
+    assert len(route) == 1
+    assert abs(route[0].start_m) < 1e-9 and abs(route[0].end_m - 10.0) < 1e-9
+    assert route[0].turn_direction == "left" and route[0].turn_signal_distance_m == 12.5
 
 
 # a 10 m eastward lanelet 3.5 m wide near 35.0 N 139.0 E, in latitude / longitude only (no local_x / local_y)

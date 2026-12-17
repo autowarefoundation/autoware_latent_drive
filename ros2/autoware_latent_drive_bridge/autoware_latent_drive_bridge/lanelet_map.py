@@ -140,13 +140,19 @@ class LaneletCenterlines:
             return np.zeros((0, 2))
         return np.concatenate(parts, axis=0)
 
-    def route_lanelets(self, lanelet_ids: Sequence[int]) -> list:
-        """RouteLanelet (length, turn attributes) of the route's lanelets found in the map, in route order."""
+    def route_lanelets(self, lanelet_ids: Sequence[int], tracker) -> list:
+        """RouteLanelet of the route's lanelets found in the map, in route order, placed on tracker's route (the one
+        the ego's progress is measured on): each starts and ends where its centerline's ends fall on that route."""
         out = []
+        from_m = 0.0
         for i in lanelet_ids:
-            if i in self._lines:
-                length = float(np.hypot(*np.diff(self._lines[i], axis=0).T).sum())
-                out.append(RouteLanelet(length, self._turn.get(i), self._signal.get(i)))
+            if i not in self._lines:
+                continue
+            line = self._lines[i]
+            start = tracker.locate_m(line[0], from_m)
+            end = tracker.locate_m(line[-1], start)
+            out.append(RouteLanelet(start, end, self._turn.get(i), self._signal.get(i)))
+            from_m = start
         return out
 
 

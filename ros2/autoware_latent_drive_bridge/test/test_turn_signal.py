@@ -1,11 +1,15 @@
+import numpy as np
+
+from autoware_latent_drive_bridge.lanelet_map import LaneletCenterlines
+from autoware_latent_drive_bridge.route_points import RoutePointTracker
 from autoware_latent_drive_bridge.turn_signal import RouteLanelet, TurnSignalPlanner
 
 
 def planner():
     p = TurnSignalPlanner()
-    p.set_route([RouteLanelet(60.0), RouteLanelet(20.0, "left"), RouteLanelet(10.0, "left"),
-                 RouteLanelet(50.0, "straight"), RouteLanelet(15.0, "right", turn_signal_distance_m=5.0),
-                 RouteLanelet(40.0)])
+    p.set_route([RouteLanelet(0.0, 60.0), RouteLanelet(60.0, 80.0, "left"), RouteLanelet(80.0, 90.0, "left"),
+                 RouteLanelet(90.0, 140.0, "straight"), RouteLanelet(140.0, 155.0, "right", turn_signal_distance_m=5.0),
+                 RouteLanelet(155.0, 195.0)])
     return p
 
 
@@ -31,13 +35,29 @@ def test_no_route_no_signal():
 
 
 def test_the_signal_goes_off_past_a_turn_at_the_end_of_the_route():
-    import numpy as np
-    from autoware_latent_drive_bridge.route_points import RoutePointTracker
     # a 60 m approach then a 30.5 m left-turn lanelet, the route ending with the turn
     tracker = RoutePointTracker()
     tracker.set_route(np.array([[0.0, 0.0], [90.5, 0.0]]))
     p = TurnSignalPlanner()
-    p.set_route([RouteLanelet(60.0), RouteLanelet(30.5, "left")])
+    p.set_route([RouteLanelet(0.0, 60.0), RouteLanelet(60.0, 90.5, "left")])
     assert p.direction(tracker.progress_m(np.array([80.0, 0.0])), 3.0) == "left"
     for x in (90.6, 100.0, 120.0):  # past the route's end
         assert p.direction(tracker.progress_m(np.array([x, 0.0])), 3.0) is None, x
+
+
+def test_turns_are_placed_on_the_route_the_ego_progress_is_measured_on():
+    # two 50 m lanelets whose centerlines are 3.5 m apart sideways, then a 10 m left turn: the route polyline jumps
+    # across the gap, so the turn starts about 53.5 m after the route's start, not at the lanelets' 100 m
+    def lane(x0, x1, y):
+        return np.array([[x0, y + 1.75], [x1, y + 1.75]]), np.array([[x0, y - 1.75], [x1, y - 1.75]])
+    lanelets = LaneletCenterlines.from_bounds([
+        (1, *lane(0.0, 50.0, 0.0), None, None),
+        (2, *lane(50.0, 100.0, 3.5), None, None),
+        (3, *lane(100.0, 110.0, 3.5), "left", None),
+    ])
+    tracker = RoutePointTracker()
+    tracker.set_route(lanelets.route_polyline([1, 2, 3]))
+    p = TurnSignalPlanner()
+    p.set_route(lanelets.route_lanelets([1, 2, 3], tracker))
+    assert p.direction(tracker.progress_m(np.array([108.0, 3.5])), 3.0) == "left"  # 2 m before the turn ends
+    assert p.direction(tracker.progress_m(np.array([111.0, 3.5])), 3.0) is None

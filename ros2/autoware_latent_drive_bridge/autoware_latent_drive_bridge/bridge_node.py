@@ -86,7 +86,7 @@ class LatentDriveBridge(Node):
             raise RuntimeError("lanelet2_map_path is required (the map_path's lanelet2_map.osm)")
         self.lanelets: Optional[LaneletCenterlines] = None  # loaded once the map's projector is known
         self.projector: Optional[tuple] = None
-        self.pending_route: Optional[LaneletRoute] = None
+        self.route_msg: Optional[LaneletRoute] = None  # the latest route, built again whenever the map is read
         self.tracker = RoutePointTracker()
         self.turns = TurnSignalPlanner()
         self.poses = PoseHistory()
@@ -132,20 +132,19 @@ class LatentDriveBridge(Node):
         self.projector = projector
         self.get_logger().info(f"{len(self.lanelets)} lanelets from {self.lanelet2_map} ({msg.projector_type}) "
                                f"in {time.monotonic() - t0:.2f} s")
-        if self.pending_route is not None:
-            route, self.pending_route = self.pending_route, None
-            self.on_route(route)
+        if self.route_msg is not None:  # a route that waited, or the current one on a map read again
+            self.on_route(self.route_msg)
 
     def on_route(self, msg: LaneletRoute) -> None:
+        self.route_msg = msg
         if self.lanelets is None:
-            self.pending_route = msg
             self.get_logger().info("route received; it waits for the map (/map/map_projector_info)")
             return
         ids = [seg.preferred_primitive.id for seg in msg.segments]
         missing = [i for i in ids if i not in self.lanelets]
         polyline = self.lanelets.route_polyline(ids)
         self.tracker.set_route(polyline)
-        self.turns.set_route(self.lanelets.route_lanelets(ids))
+        self.turns.set_route(self.lanelets.route_lanelets(ids, self.tracker))
         self.get_logger().info(f"route: {len(ids)} lanelets {ids}, {len(self.tracker.route_1m)} m"
                                + (f"; not in the map: {missing}" if missing else ""))
 
