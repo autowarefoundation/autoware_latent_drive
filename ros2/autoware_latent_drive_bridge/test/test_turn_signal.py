@@ -28,3 +28,16 @@ def test_a_lanelet_turn_signal_distance_overrides_the_search_distance():
 
 def test_no_route_no_signal():
     assert TurnSignalPlanner().direction(10.0, 3.0) is None
+
+
+def test_the_signal_goes_off_past_a_turn_at_the_end_of_the_route():
+    import numpy as np
+    from autoware_latent_drive_bridge.route_points import RoutePointTracker
+    # a 60 m approach then a 30.5 m left-turn lanelet, the route ending with the turn
+    tracker = RoutePointTracker()
+    tracker.set_route(np.array([[0.0, 0.0], [90.5, 0.0]]))
+    p = TurnSignalPlanner()
+    p.set_route([RouteLanelet(60.0), RouteLanelet(30.5, "left")])
+    assert p.direction(tracker.progress_m(np.array([80.0, 0.0])), 3.0) == "left"
+    for x in (90.6, 100.0, 120.0):  # past the route's end
+        assert p.direction(tracker.progress_m(np.array([x, 0.0])), 3.0) is None, x

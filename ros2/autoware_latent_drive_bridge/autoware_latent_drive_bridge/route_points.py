@@ -113,6 +113,20 @@ class RoutePointTracker:
             s_now = project_arclength(self.route_1m, ego_xy, None)
         return s_now
 
+    def progress_m(self, ego_xy: np.ndarray) -> float:
+        """Metres along the route to the ego: its nearest vertex plus its offset along the route from there, so
+        it keeps growing past the route's end (and goes below zero before its start). 0 without a route."""
+        n = len(self.route_1m)
+        if n < 2:
+            return 0.0
+        ego_xy = np.asarray(ego_xy, np.float64)
+        s = self.project(ego_xy)
+        a, b = (s, s + 1) if s + 1 < n else (s - 1, s)
+        seg = self.route_1m[b] - self.route_1m[a]
+        length = float(np.hypot(*seg))
+        along = float(np.dot(ego_xy - self.route_1m[s], seg)) / length if length > 0.0 else 0.0
+        return float(s) + along
+
     def points(self, ego_xy: np.ndarray) -> Optional[np.ndarray]:
         """[K, 2] map-frame route points for the ego at ego_xy, or None without a route."""
         if len(self.route_1m) == 0:

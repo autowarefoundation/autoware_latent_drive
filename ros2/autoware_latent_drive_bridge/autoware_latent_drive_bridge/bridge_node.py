@@ -244,8 +244,7 @@ class LatentDriveBridge(Node):
         pose = self.poses.latest()
         if pose is None or len(self.tracker.route_1m) == 0:
             return TurnIndicatorsCommand.DISABLE
-        s_m = float(self.tracker.project(np.array(pose[1:3])))  # the route is resampled every metre
-        direction = self.turns.direction(s_m, self.speed)
+        direction = self.turns.direction(self.tracker.progress_m(np.array(pose[1:3])), self.speed)
         return {"left": TurnIndicatorsCommand.ENABLE_LEFT,
                 "right": TurnIndicatorsCommand.ENABLE_RIGHT}.get(direction, TurnIndicatorsCommand.DISABLE)
 
