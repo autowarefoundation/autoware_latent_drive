@@ -140,20 +140,13 @@ class LaneletCenterlines:
             return np.zeros((0, 2))
         return np.concatenate(parts, axis=0)
 
-    def route_lanelets(self, lanelet_ids: Sequence[int], tracker) -> list:
-        """RouteLanelet of the route's lanelets found in the map, in route order, placed on tracker's route (the one
-        the ego's progress is measured on): each starts and ends where its centerline's ends fall on that route."""
-        out = []
-        from_m = 0.0
-        for i in lanelet_ids:
-            if i not in self._lines:
-                continue
-            line = self._lines[i]
-            start = tracker.locate_m(line[0], from_m)
-            end = tracker.locate_m(line[-1], start)
-            out.append(RouteLanelet(start, end, self._turn.get(i), self._signal.get(i)))
-            from_m = start
-        return out
+    def build_route(self, lanelet_ids: Sequence[int], tracker) -> list:
+        """Sets tracker's route to the centerlines of the route's lanelets found in the map, end to end, and returns
+        their RouteLanelet in route order: where each starts and ends along that route, with its turn attributes."""
+        present = [i for i in lanelet_ids if i in self._lines]
+        spans = tracker.set_route_parts([self._lines[i] for i in present])
+        return [RouteLanelet(start, end, self._turn.get(i), self._signal.get(i))
+                for i, (start, end) in zip(present, spans)]
 
 
 def lanelet2_projector(projector_type: str, mgrs_grid: str = "", origin: tuple = (0.0, 0.0, 0.0)):

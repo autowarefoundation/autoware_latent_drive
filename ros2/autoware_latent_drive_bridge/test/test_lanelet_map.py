@@ -58,8 +58,7 @@ def test_turn_attributes_and_route_lanelets(tmp_path):
     assert lanelets.turn_direction(100) == "left" and lanelets.turn_direction(101) is None
     from autoware_latent_drive_bridge.route_points import RoutePointTracker
     tracker = RoutePointTracker()
-    tracker.set_route(lanelets.route_polyline([100]))
-    route = lanelets.route_lanelets([100, 999], tracker)  # 999 is not in the map
+    route = lanelets.build_route([100, 999], tracker)  # 999 is not in the map
     assert len(route) == 1
     assert abs(route[0].start_m) < 1e-9 and abs(route[0].end_m - 10.0) < 1e-9
     assert route[0].turn_direction == "left" and route[0].turn_signal_distance_m == 12.5

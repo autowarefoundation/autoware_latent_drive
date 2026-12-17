@@ -20,15 +20,16 @@ HINT_RESET_M = 10.0
 PROJECTION_WINDOW = 80
 
 
-def remove_reversals(points: np.ndarray, max_turn_rad: float) -> np.ndarray:
-    """Drop repeated vertices, then vertices where the polyline turns by more than max_turn_rad."""
+def remove_reversals(points: np.ndarray, max_turn_rad: float, return_index: bool = False):
+    """Drop repeated vertices, then vertices where the polyline turns by more than max_turn_rad. With return_index,
+    also the input index of every vertex kept."""
     out: list[np.ndarray] = []
-    for p in np.asarray(points, np.float64):
+    index: list[int] = []
+    for k, p in enumerate(np.asarray(points, np.float64)):
         if not out or np.hypot(*(p - out[-1])) > 1e-3:
             out.append(p)
-    if max_turn_rad <= 0.0:
-        return np.array(out).reshape(-1, 2)
-    removed = True
+            index.append(k)
+    removed = max_turn_rad > 0.0
     while removed and len(out) > 2:
         removed = False
         for i in range(1, len(out) - 1):
@@ -37,9 +38,11 @@ def remove_reversals(points: np.ndarray, max_turn_rad: float) -> np.ndarray:
             turn = abs(math.atan2(ax * by - ay * bx, ax * bx + ay * by))
             if turn > max_turn_rad:
                 del out[i]
+                del index[i]
                 removed = True
                 break
-    return np.array(out).reshape(-1, 2)
+    kept = np.array(out).reshape(-1, 2)
+    return (kept, np.array(index, dtype=int)) if return_index else kept
 
 
 def resample_polyline(points: np.ndarray, step: float = 1.0) -> np.ndarray:
@@ -103,8 +106,37 @@ class RoutePointTracker:
         self.hint: Optional[int] = None
 
     def set_route(self, polyline: np.ndarray) -> None:
-        self.route_1m = resample_polyline(remove_reversals(polyline, self.reversal_rad), 1.0)
+        self.set_route_parts([polyline])
+
+    def set_route_parts(self, parts: Sequence[np.ndarray]) -> list:
+        """The route from consecutive polylines (the route lanelets' centerlines), end to end; returns where each
+        part starts and ends along it, in metres (the route is resampled every metre from its first vertex)."""
+        bounds = []
+        points: list = []
+        for part in parts:
+            part = np.asarray(part, np.float64).reshape(-1, 2)
+            bounds.append((len(points), len(points) + len(part) - 1))
+            points.extend(part)
+        if not points:
+            self.route_1m = np.zeros((0, 2))
+            self.hint = None
+            return []
+        points = np.array(points)
+        kept, index = remove_reversals(points, self.reversal_rad, return_index=True)
+        arc = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(kept, axis=0).T))])
+        self.route_1m = resample_polyline(kept, 1.0)
         self.hint = None
+        spans = []
+        for first, last in bounds:
+            # a part's first vertex repeats the previous part's last one and is dropped as a repeat: then the part
+            # starts at that kept vertex; otherwise at the first vertex kept at or after its own
+            k0 = max(int(np.searchsorted(index, first, side="right")) - 1, 0)
+            if np.hypot(*(kept[k0] - points[first])) > 1e-3:
+                k0 = min(int(np.searchsorted(index, first)), len(index) - 1)
+            k1 = max(int(np.searchsorted(index, last, side="right")) - 1, 0)        # last vertex kept at or before
+            start = float(arc[k0])
+            spans.append((start, max(float(arc[k1]), start)))
+        return spans
 
     def project(self, ego_xy: np.ndarray) -> int:
         """The index of the 1 m vertex nearest the ego, searched near the last projection."""
@@ -126,21 +158,6 @@ class RoutePointTracker:
         length = float(np.hypot(*seg))
         along = float(np.dot(ego_xy - self.route_1m[s], seg)) / length if length > 0.0 else 0.0
         return float(s) + along
-
-    def locate_m(self, xy: np.ndarray, from_m: float = 0.0) -> float:
-        """Metres along the route to the point nearest xy among those at or after from_m (never before from_m),
-        with its offset along the route; 0 without a route."""
-        n = len(self.route_1m)
-        if n < 2:
-            return 0.0
-        xy = np.asarray(xy, np.float64)
-        lo = min(max(int(math.floor(from_m)), 0), n - 1)
-        s = lo + int(np.argmin(np.hypot(*(self.route_1m[lo:] - xy).T)))
-        a, b = (s, s + 1) if s + 1 < n else (s - 1, s)
-        seg = self.route_1m[b] - self.route_1m[a]
-        length = float(np.hypot(*seg))
-        along = float(np.dot(xy - self.route_1m[s], seg)) / length if length > 0.0 else 0.0
-        return max(float(s) + along, from_m)
 
     def points(self, ego_xy: np.ndarray) -> Optional[np.ndarray]:
         """[K, 2] map-frame route points for the ego at ego_xy, or None without a route."""

@@ -142,9 +142,7 @@ class LatentDriveBridge(Node):
             return
         ids = [seg.preferred_primitive.id for seg in msg.segments]
         missing = [i for i in ids if i not in self.lanelets]
-        polyline = self.lanelets.route_polyline(ids)
-        self.tracker.set_route(polyline)
-        self.turns.set_route(self.lanelets.route_lanelets(ids, self.tracker))
+        self.turns.set_route(self.lanelets.build_route(ids, self.tracker))
         self.get_logger().info(f"route: {len(ids)} lanelets {ids}, {len(self.tracker.route_1m)} m"
                                + (f"; not in the map: {missing}" if missing else ""))
 

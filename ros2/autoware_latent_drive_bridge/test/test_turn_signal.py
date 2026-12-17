@@ -56,8 +56,21 @@ def test_turns_are_placed_on_the_route_the_ego_progress_is_measured_on():
         (3, *lane(100.0, 110.0, 3.5), "left", None),
     ])
     tracker = RoutePointTracker()
-    tracker.set_route(lanelets.route_polyline([1, 2, 3]))
     p = TurnSignalPlanner()
-    p.set_route(lanelets.route_lanelets([1, 2, 3], tracker))
+    p.set_route(lanelets.build_route([1, 2, 3], tracker))
     assert p.direction(tracker.progress_m(np.array([108.0, 3.5])), 3.0) == "left"  # 2 m before the turn ends
     assert p.direction(tracker.progress_m(np.array([111.0, 3.5])), 3.0) is None
+
+
+def test_turns_on_a_route_that_crosses_itself():
+    # straight, a left turn (10.3-30.15 m along the route), back west, then south across the first part
+    parts = [np.array([[0.0, 0.0], [10.3, 0.0]]),
+             np.array([[10.3, 0.0], [20.0, 0.0], [20.0, 10.15]]),
+             np.array([[20.0, 10.15], [10.3, 10.15]]),
+             np.array([[10.3, 10.15], [10.3, -10.0]])]
+    tracker = RoutePointTracker()
+    spans = tracker.set_route_parts(parts)
+    assert np.allclose(spans[1], [10.3, 30.15], atol=1e-6)
+    p = TurnSignalPlanner(intersection_search_distance_m=0.0)
+    p.set_route([RouteLanelet(a, b, "left" if k == 1 else None) for k, (a, b) in enumerate(spans)])
+    assert p.direction(tracker.progress_m(np.array([15.0, 0.0])), 0.0) == "left"  # inside the turn
