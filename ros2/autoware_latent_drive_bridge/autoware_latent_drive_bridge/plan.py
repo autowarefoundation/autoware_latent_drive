@@ -57,7 +57,7 @@ def follow_route(route_1m: np.ndarray, s0: int, ego_xy: np.ndarray, ego_z: float
 
     The heading rates stay zero on purpose. With the rates of the curve (np.gradient(yaw, t)), the ego slowed in
     Town10's left turn left_turn_c18 until it fell back to start assist and stopped behind cross traffic, in four
-    runs of four; with zero rates it passed in two of two."""
+    runs of four; with zero rates it passed in two runs of three (the third stopped behind cross traffic too)."""
     pts = np.vstack([np.asarray(ego_xy, np.float64)[None, :2], route_1m[s0 + 1: s0 + int(length_m) + 1]])
     keep = np.r_[True, np.hypot(*np.diff(pts, axis=0).T) > 1e-3]  # no zero-length steps
     pts = pts[keep]
