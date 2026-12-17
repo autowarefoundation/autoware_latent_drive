@@ -8,8 +8,8 @@ The map is read the way Autoware's map loader reads it, by the map's projector (
   transverse Mercator one with the map's scale factor).
 
 The centerline is the mean of the two bounds (turned to run the lanelet's way, the left bound on its left, as
-Lanelet2 does) resampled to the same number of points by arc length, as Autoware's fine centerline does; with the
-XML reader, a lanelet's own `centerline` way is used instead when the map has one.
+Lanelet2 does) resampled to the same number of points by arc length, as Autoware's fine centerline does; a lanelet's
+own `centerline` way is used instead when the map has one, as Autoware's map loader keeps it.
 """
 
 from __future__ import annotations
@@ -114,11 +114,15 @@ class LaneletCenterlines:
 
     @classmethod
     def from_bounds(cls, lanelets: Iterable[tuple], resolution_m: float = 1.0) -> "LaneletCenterlines":
-        """From (id, left [N, 2], right [M, 2], turn_direction or None, turn_signal_distance or None) tuples."""
+        """From (id, left [N, 2], right [M, 2], turn_direction or None, turn_signal_distance or None[, centerline])
+        tuples; a centerline given (not None) is kept, otherwise it is made from the bounds."""
         out = cls()
-        for lanelet_id, left, right, turn, signal in lanelets:
-            out._add(int(lanelet_id), _centerline(np.asarray(left, np.float64), np.asarray(right, np.float64),
-                                                  resolution_m), turn, signal)
+        for item in lanelets:
+            lanelet_id, left, right, turn, signal = item[:5]
+            custom = item[5] if len(item) > 5 else None
+            line = (np.asarray(custom, np.float64) if custom is not None
+                    else _centerline(np.asarray(left, np.float64), np.asarray(right, np.float64), resolution_m))
+            out._add(int(lanelet_id), line, turn, signal)
         return out
 
     def __contains__(self, lanelet_id: int) -> bool:
@@ -147,6 +151,19 @@ class LaneletCenterlines:
         spans = tracker.set_route_parts([self._lines[i] for i in present])
         return [RouteLanelet(start, end, self._turn.get(i), self._signal.get(i))
                 for i, (start, end) in zip(present, spans)]
+
+
+def _custom_centerline_ids(osm_path: str) -> set:
+    """Ids of the lanelets that have their own `centerline` way (Lanelet2's Python binding cannot tell)."""
+    root = ET.parse(osm_path).getroot()
+    ways = {int(w.get("id")) for w in root.iter("way")}
+    out = set()
+    for rel in root.iter("relation"):
+        if any(t.get("k") == "type" and t.get("v") == "lanelet" for t in rel.iter("tag")) and any(
+                m.get("role") == "centerline" and m.get("type") == "way" and int(m.get("ref")) in ways
+                for m in rel.iter("member")):
+            out.add(int(rel.get("id")))
+    return out
 
 
 def lanelet2_projector(projector_type: str, mgrs_grid: str = "", origin: tuple = (0.0, 0.0, 0.0)):
@@ -186,6 +203,7 @@ def load_lanelet_map(osm_path: str, projector_type: str, mgrs_grid: str = "", or
     scale = 1.0
     if projector_type == "TransverseMercator" and scale_factor > 0.0:
         scale = scale_factor / TM_DEFAULT_SCALE
+    custom_ids = _custom_centerline_ids(osm_path)
     items = []
     for lanelet in lanelet_map.laneletLayer:
         attributes = dict(lanelet.attributes)
@@ -193,6 +211,7 @@ def load_lanelet_map(osm_path: str, projector_type: str, mgrs_grid: str = "", or
         right = [(p.x * scale, p.y * scale) for p in lanelet.rightBound]
         if len(left) < 2 or len(right) < 2:
             continue
+        custom = ([(p.x * scale, p.y * scale) for p in lanelet.centerline] if lanelet.id in custom_ids else None)
         items.append((lanelet.id, left, right, attributes.get("turn_direction"),
-                      _signal_distance(attributes.get("turn_signal_distance"))))
+                      _signal_distance(attributes.get("turn_signal_distance")), custom))
     return LaneletCenterlines.from_bounds(items, resolution_m)

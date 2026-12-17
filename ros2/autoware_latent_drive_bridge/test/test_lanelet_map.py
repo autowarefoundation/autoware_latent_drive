@@ -121,3 +121,22 @@ def test_local_cartesian_and_the_transverse_mercator_scale_factor(tmp_path):
     unit = load_lanelet_map(str(path), "TransverseMercator", origin=(35.0, 139.0, 0.0),
                             scale_factor=1.0).centerline(100)
     assert np.allclose(unit, default * (1.0 / 0.9996), atol=1e-6)
+
+
+# the same lanelet with a custom centerline 1 m left of the middle
+CUSTOM_CENTERLINE_OSM = LATLON_OSM.replace(
+    '  <way id="10">',
+    '  <node id="5" lat="35.0000090" lon="139.0000000"/>\n  <node id="6" lat="35.0000090" lon="139.0001098"/>\n'
+    '  <way id="12"><nd ref="5"/><nd ref="6"/></way>\n  <way id="10">').replace(
+    '<member type="way" ref="11" role="right"/>',
+    '<member type="way" ref="11" role="right"/><member type="way" ref="12" role="centerline"/>')
+
+
+def test_a_projected_map_keeps_a_custom_centerline(tmp_path):
+    pytest.importorskip("lanelet2")
+    pytest.importorskip("autoware_lanelet2_extension_python")
+    from autoware_latent_drive_bridge.lanelet_map import load_lanelet_map
+    path = tmp_path / "map.osm"
+    path.write_text(CUSTOM_CENTERLINE_OSM)
+    line = load_lanelet_map(str(path), "TransverseMercator", origin=(35.0, 139.0, 0.0)).centerline(100)
+    assert abs(line[0][1] - 1.0) < 0.1  # the custom centerline, not the middle of the bounds (y = 0)
