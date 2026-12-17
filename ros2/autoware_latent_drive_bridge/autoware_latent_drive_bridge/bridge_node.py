@@ -14,6 +14,10 @@ node supplies those inputs from a running Autoware and hands the plan back:
   initialized at a standstill), and from a standstill the one-camera models plan to stay where they are.
   While the ego is slower than start_assist_until_mps, the candidate follows the route centerline at
   start_assist_speed_mps instead; past that speed every candidate is LatentDrive's own plan.
+* map: read as Autoware's map loader reads it, by the projector on /map/map_projector_info (Local, MGRS,
+  LocalCartesianUTM, TransverseMercator; lanelet_map.py). The route waits for the map.
+* turn signals: on /planning/turn_indicators_cmd and in the candidate, from the route lanelets' turn_direction,
+  as behavior_path_planner signals at intersections (turn_signal.py).
 * goal: not handled here. The route runs to the end of its last lanelet, and nothing in this pipeline stops the
   ego at the goal pose (see the README's limitations).
 """
@@ -29,6 +33,7 @@ import cv2
 import numpy as np
 import rclpy
 from autoware_internal_planning_msgs.msg import CandidateTrajectories, CandidateTrajectory, GeneratorInfo
+from autoware_map_msgs.msg import MapProjectorInfo
 from autoware_planning_msgs.msg import LaneletRoute, TrajectoryPoint
 from autoware_vehicle_msgs.msg import TurnIndicatorsCommand
 from builtin_interfaces.msg import Duration
@@ -40,10 +45,11 @@ from sensor_msgs.msg import CompressedImage, Image
 from std_msgs.msg import String
 from unique_identifier_msgs.msg import UUID
 
-from .lanelet_map import LaneletCenterlines
+from .lanelet_map import LaneletCenterlines, load_lanelet_map
 from .plan import PLAN_DT_S, duration_parts, follow_route, plan_to_map
 from .pose_history import PoseHistory
 from .route_points import RoutePointTracker
+from .turn_signal import TurnSignalPlanner
 
 GENERATOR_UUID = uuid.uuid5(uuid.NAMESPACE_URL, "autoware_latent_drive_bridge/latentdrive").bytes
 TRANSIENT = QoSProfile(depth=1, history=HistoryPolicy.KEEP_LAST, reliability=ReliabilityPolicy.RELIABLE,
@@ -65,7 +71,7 @@ class LatentDriveBridge(Node):
         self.image_in = p("image_in", "/sensing/camera/camera0/image").value
         self.image_out = p("image_out", "/sensing/camera/camera0/image_raw/compressed").value
         self.jpeg_quality = int(p("jpeg_quality", 95).value)
-        lanelet2_map = p("lanelet2_map_path", "").value
+        self.lanelet2_map = p("lanelet2_map_path", "").value
         route_points_topic = p("route_points_topic", "/tensorrt_e2e/debug/latentdrive/route_points").value
         plan_topic = p("plan_topic", "latentdrive_node/plan").value
         output_topic = p("output_trajectories", "/planning/generator/latentdrive/candidate_trajectories").value
@@ -76,13 +82,13 @@ class LatentDriveBridge(Node):
         self.assist_length_m = float(p("start_assist_length_m", 30.0).value)
         self.speed = 0.0
 
-        if not lanelet2_map:
+        if not self.lanelet2_map:
             raise RuntimeError("lanelet2_map_path is required (the map_path's lanelet2_map.osm)")
-        t0 = time.monotonic()
-        self.lanelets = LaneletCenterlines(lanelet2_map)
-        self.get_logger().info(f"{len(self.lanelets)} lanelet centerlines from {lanelet2_map} "
-                               f"in {time.monotonic() - t0:.2f} s")
+        self.lanelets: Optional[LaneletCenterlines] = None  # loaded once the map's projector is known
+        self.projector: Optional[tuple] = None
+        self.pending_route: Optional[LaneletRoute] = None
         self.tracker = RoutePointTracker()
+        self.turns = TurnSignalPlanner()
         self.poses = PoseHistory()
 
         self.pub_route_points = self.create_publisher(PoseArray, route_points_topic, 10)
@@ -91,6 +97,7 @@ class LatentDriveBridge(Node):
         self.pub_turn = self.create_publisher(TurnIndicatorsCommand, turn_topic, 1)
         self.create_subscription(Image, self.image_in, self.on_image, qos_profile_sensor_data)
         self.create_subscription(Odometry, "/localization/kinematic_state", self.on_odom, 10)
+        self.create_subscription(MapProjectorInfo, "/map/map_projector_info", self.on_projector, TRANSIENT)
         self.create_subscription(LaneletRoute, "/planning/mission_planning/route", self.on_route, TRANSIENT)
         self.create_subscription(Path, plan_topic, self.on_plan, 1)
         self.create_timer(0.1, self.on_turn_timer)
@@ -110,11 +117,34 @@ class LatentDriveBridge(Node):
         if self.poses.add(_stamp_s(msg.header.stamp), pos.x, pos.y, _yaw(q), pos.z):
             self.get_logger().info("the clock went back: earlier poses dropped")
 
+    def on_projector(self, msg: MapProjectorInfo) -> None:
+        origin = (msg.map_origin.latitude, msg.map_origin.longitude, msg.map_origin.altitude)
+        projector = (msg.projector_type, msg.mgrs_grid, origin)
+        if projector == self.projector:
+            return
+        t0 = time.monotonic()
+        try:
+            self.lanelets = load_lanelet_map(self.lanelet2_map, msg.projector_type, msg.mgrs_grid, origin)
+        except (ValueError, ImportError, RuntimeError) as e:
+            self.get_logger().error(f"cannot read {self.lanelet2_map} with projector {msg.projector_type}: {e}")
+            return
+        self.projector = projector
+        self.get_logger().info(f"{len(self.lanelets)} lanelets from {self.lanelet2_map} ({msg.projector_type}) "
+                               f"in {time.monotonic() - t0:.2f} s")
+        if self.pending_route is not None:
+            route, self.pending_route = self.pending_route, None
+            self.on_route(route)
+
     def on_route(self, msg: LaneletRoute) -> None:
+        if self.lanelets is None:
+            self.pending_route = msg
+            self.get_logger().info("route received; it waits for the map (/map/map_projector_info)")
+            return
         ids = [seg.preferred_primitive.id for seg in msg.segments]
         missing = [i for i in ids if i not in self.lanelets]
         polyline = self.lanelets.route_polyline(ids)
         self.tracker.set_route(polyline)
+        self.turns.set_route(self.lanelets.route_lanelets(ids))
         self.get_logger().info(f"route: {len(ids)} lanelets {ids}, {len(self.tracker.route_1m)} m"
                                + (f"; not in the map: {missing}" if missing else ""))
 
@@ -189,7 +219,7 @@ class LatentDriveBridge(Node):
             pt.heading_rate_rps = float(traj.yaw_rate[i])
             cand.points.append(pt)
         cand.turn_indicators_command.stamp = msg.header.stamp
-        cand.turn_indicators_command.command = TurnIndicatorsCommand.DISABLE
+        cand.turn_indicators_command.command = self.turn_command()
         info = GeneratorInfo()
         info.generator_id = UUID(uuid=list(GENERATOR_UUID))
         info.generator_name = String(data="latentdrive")
@@ -209,13 +239,25 @@ class LatentDriveBridge(Node):
         ego = np.array(pose[1:3])
         return follow_route(route, self.tracker.project(ego), ego, pose[4], self.assist_speed, self.assist_length_m)
 
+    def turn_command(self) -> int:
+        """ENABLE_LEFT / ENABLE_RIGHT near and through a turn of the route, DISABLE otherwise."""
+        pose = self.poses.latest()
+        if pose is None or len(self.tracker.route_1m) == 0:
+            return TurnIndicatorsCommand.DISABLE
+        s_m = float(self.tracker.project(np.array(pose[1:3])))  # the route is resampled every metre
+        direction = self.turns.direction(s_m, self.speed)
+        return {"left": TurnIndicatorsCommand.ENABLE_LEFT,
+                "right": TurnIndicatorsCommand.ENABLE_RIGHT}.get(direction, TurnIndicatorsCommand.DISABLE)
+
     def on_turn_timer(self) -> None:
         cmd = TurnIndicatorsCommand()
         cmd.stamp = self.get_clock().now().to_msg()
-        cmd.command = TurnIndicatorsCommand.DISABLE
+        cmd.command = self.turn_command()
         self.pub_turn.publish(cmd)
 
     def on_report(self) -> None:
+        if self.lanelets is None:
+            self.get_logger().warn("waiting for /map/map_projector_info to read the map")
         lag = np.array(self.plan_lag_s) if self.plan_lag_s else np.zeros(1)
         enc = np.array(self.encode_ms) if self.encode_ms else np.zeros(1)
         self.get_logger().info(

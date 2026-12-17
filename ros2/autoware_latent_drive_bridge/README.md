@@ -25,6 +25,14 @@ mission route ──► bridge ──► route points (6, map frame) ───�
   and published just before it, so the plan of that frame never waits for them.
 - **Plan.** `latentdrive_node`'s `~/plan` (base_link, stamped with its frame) becomes map-frame
   `CandidateTrajectories` with speeds from finite differences, for `autoware_trajectory_modifier`.
+- **Map.** The lanelet2 map is read as Autoware's map loader reads it, by the projector on
+  `/map/map_projector_info`: a `Local` map from its nodes' `local_x` / `local_y`, an `MGRS`, `LocalCartesianUTM` or
+  `TransverseMercator` map through Lanelet2 with the projector Autoware uses for that type (`lanelet_map.py`). A
+  route that arrives first waits for the map.
+- **Turn signals.** From the route lanelets' `turn_direction`, as behavior_path_planner signals at intersections
+  (`turn_signal.py`): on from 3 s x speed + 30 m before a left or right turn (consecutive lanelets with the same
+  direction are one turn; a lanelet's `turn_signal_distance` overrides the distance) until the end of the turn, on
+  `/planning/turn_indicators_cmd` and in the candidate.
 - **Start assist** (off by default). Autoware engages a stopped ego, and from a standstill the one-camera model
   plans to stay where it is. With `start_assist_speed_mps > 0`, while the ego is slower than
   `start_assist_until_mps` (1.5 m/s) the candidate follows the route centerline at that speed instead; past it,
@@ -39,18 +47,16 @@ as `/planning/scenario_planning/velocity_smoother` and which the Autoware images
 | --- | --- | --- |
 | sub | `image_in` (`/sensing/camera/camera0/image`) | `sensor_msgs/Image` (bgr8, rgb8, bgra8, rgba8) |
 | sub | `/localization/kinematic_state` | `nav_msgs/Odometry` |
+| sub | `/map/map_projector_info` | `autoware_map_msgs/MapProjectorInfo` |
 | sub | `/planning/mission_planning/route` | `autoware_planning_msgs/LaneletRoute` |
 | sub | `plan_topic` (`latentdrive_node/plan`) | `nav_msgs/Path` |
 | pub | `image_out` (`/sensing/camera/camera0/image_raw/compressed`) | `sensor_msgs/CompressedImage` |
 | pub | `route_points_topic` (`/tensorrt_e2e/debug/latentdrive/route_points`) | `geometry_msgs/PoseArray` |
 | pub | `output_trajectories` (`/planning/generator/latentdrive/candidate_trajectories`) | `autoware_internal_planning_msgs/CandidateTrajectories` |
-| pub | `output_turn_indicators` (`/planning/turn_indicators_cmd`) | `autoware_vehicle_msgs/TurnIndicatorsCommand` (always off) |
+| pub | `output_turn_indicators` (`/planning/turn_indicators_cmd`) | `autoware_vehicle_msgs/TurnIndicatorsCommand` (from the route's turns) |
 
 Other parameters: `lanelet2_map_path` (required), `jpeg_quality` (95), `max_pose_gap_s` (0.1),
 `start_assist_speed_mps` (0), `start_assist_until_mps` (1.5), `start_assist_length_m` (30).
-
-The lanelet2 map must use a local projection (`projector_type: Local`, nodes with `local_x` / `local_y`): the
-bridge reads those coordinates directly, which is Autoware's map frame for such maps.
 
 ## Launch
 
