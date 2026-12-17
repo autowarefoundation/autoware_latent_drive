@@ -103,4 +103,19 @@ def test_an_unknown_projector_is_refused(tmp_path):
     path = tmp_path / "map.osm"
     path.write_text(LATLON_OSM)
     with pytest.raises(ValueError):
-        load_lanelet_map(str(path), "LocalCartesian")
+        load_lanelet_map(str(path), "NoSuchProjector")
+
+
+def test_local_cartesian_and_the_transverse_mercator_scale_factor(tmp_path):
+    pytest.importorskip("lanelet2")
+    pytest.importorskip("autoware_lanelet2_extension_python")
+    from autoware_latent_drive_bridge.lanelet_map import load_lanelet_map
+    path = tmp_path / "map.osm"
+    path.write_text(LATLON_OSM)
+    line = load_lanelet_map(str(path), "LocalCartesian", origin=(35.0, 139.0, 0.0)).centerline(100)
+    assert np.allclose(line[0], [0.0, 0.0], atol=0.2) and abs(np.hypot(*(line[-1] - line[0])) - 10.0) < 0.1
+    # coordinates scale with the factor: 1.0 against the default 0.9996
+    default = load_lanelet_map(str(path), "TransverseMercator", origin=(35.0, 139.0, 0.0)).centerline(100)
+    unit = load_lanelet_map(str(path), "TransverseMercator", origin=(35.0, 139.0, 0.0),
+                            scale_factor=1.0).centerline(100)
+    assert np.allclose(unit, default * (1.0 / 0.9996), atol=1e-6)

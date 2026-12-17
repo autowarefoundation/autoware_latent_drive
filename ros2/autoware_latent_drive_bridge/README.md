@@ -26,8 +26,9 @@ mission route ──► bridge ──► route points (6, map frame) ───�
 - **Plan.** `latentdrive_node`'s `~/plan` (base_link, stamped with its frame) becomes map-frame
   `CandidateTrajectories` with speeds from finite differences, for `autoware_trajectory_modifier`.
 - **Map.** The lanelet2 map is read as Autoware's map loader reads it, by the projector on
-  `/map/map_projector_info`: a `Local` map from its nodes' `local_x` / `local_y`, an `MGRS`, `LocalCartesianUTM` or
-  `TransverseMercator` map through Lanelet2 with the projector Autoware uses for that type (`lanelet_map.py`). A
+  `/map/map_projector_info`: a `Local` map from its nodes' `local_x` / `local_y`, an `MGRS`, `LocalCartesianUTM`,
+  `LocalCartesian` or `TransverseMercator` map through Lanelet2 with the projector Autoware uses for that type
+  (`lanelet_map.py`). A
   route that arrives first waits for the map.
 - **Turn signals.** From the route lanelets' `turn_direction`, as behavior_path_planner signals at intersections
   (`turn_signal.py`): on from 3 s x speed + 30 m before a left or right turn (consecutive lanelets with the same

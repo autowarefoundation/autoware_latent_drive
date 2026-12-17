@@ -15,7 +15,7 @@ node supplies those inputs from a running Autoware and hands the plan back:
   While the ego is slower than start_assist_until_mps, the candidate follows the route centerline at
   start_assist_speed_mps instead; past that speed every candidate is LatentDrive's own plan.
 * map: read as Autoware's map loader reads it, by the projector on /map/map_projector_info (Local, MGRS,
-  LocalCartesianUTM, TransverseMercator; lanelet_map.py). The route waits for the map.
+  LocalCartesianUTM, LocalCartesian, TransverseMercator; lanelet_map.py). The route waits for the map.
 * turn signals: on /planning/turn_indicators_cmd and in the candidate, from the route lanelets' turn_direction,
   as behavior_path_planner signals at intersections (turn_signal.py).
 * goal: not handled here. The route runs to the end of its last lanelet, and nothing in this pipeline stops the
@@ -119,12 +119,13 @@ class LatentDriveBridge(Node):
 
     def on_projector(self, msg: MapProjectorInfo) -> None:
         origin = (msg.map_origin.latitude, msg.map_origin.longitude, msg.map_origin.altitude)
-        projector = (msg.projector_type, msg.mgrs_grid, origin)
+        projector = (msg.projector_type, msg.mgrs_grid, origin, float(msg.scale_factor))
         if projector == self.projector:
             return
         t0 = time.monotonic()
         try:
-            self.lanelets = load_lanelet_map(self.lanelet2_map, msg.projector_type, msg.mgrs_grid, origin)
+            self.lanelets = load_lanelet_map(self.lanelet2_map, msg.projector_type, msg.mgrs_grid, origin,
+                                             float(msg.scale_factor))
         except (ValueError, ImportError, RuntimeError) as e:
             self.get_logger().error(f"cannot read {self.lanelet2_map} with projector {msg.projector_type}: {e}")
             return

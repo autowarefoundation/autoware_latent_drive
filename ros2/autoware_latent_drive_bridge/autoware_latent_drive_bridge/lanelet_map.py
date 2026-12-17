@@ -3,8 +3,9 @@
 The map is read the way Autoware's map loader reads it, by the map's projector (`/map/map_projector_info`):
 
 * `Local`: the nodes' local_x / local_y tags are the map frame. This is read straight from the XML.
-* `MGRS`, `LocalCartesianUTM`, `TransverseMercator`: Lanelet2 loads the file with the projector Autoware's
-  geography_utils builds for that type (MGRS with the map's grid; UTM and transverse Mercator about the map origin).
+* `MGRS`, `LocalCartesianUTM`, `LocalCartesian`, `TransverseMercator`: Lanelet2 loads the file with the projector
+  Autoware's geography_utils builds for that type (MGRS with the map's grid; the others about the map origin, the
+  transverse Mercator one with the map's scale factor).
 
 The centerline is the mean of the two bounds (turned to run the lanelet's way, the left bound on its left, as
 Lanelet2 does) resampled to the same number of points by arc length, as Autoware's fine centerline does; with the
@@ -21,7 +22,8 @@ import numpy as np
 
 from .turn_signal import RouteLanelet
 
-PROJECTED_TYPES = ("MGRS", "LocalCartesianUTM", "TransverseMercator")
+PROJECTED_TYPES = ("MGRS", "LocalCartesianUTM", "LocalCartesian", "TransverseMercator")
+TM_DEFAULT_SCALE = 0.9996  # what the Python binding of TransverseMercatorProjector always uses
 
 
 def _resample_by_ratio(line: np.ndarray, n: int) -> np.ndarray:
@@ -163,24 +165,33 @@ def lanelet2_projector(projector_type: str, mgrs_grid: str = "", origin: tuple =
     if projector_type == "LocalCartesianUTM":
         return lanelet2.projection.UtmProjector(gps_origin)
     if projector_type == "TransverseMercator":
-        return autoware_projection.TransverseMercatorProjector(gps_origin)
+        return autoware_projection.TransverseMercatorProjector(gps_origin)  # scale 0.9996; see load_lanelet_map
+    if projector_type == "LocalCartesian":
+        return lanelet2.projection.LocalCartesianProjector(gps_origin)
     raise ValueError(f"unsupported map projector type {projector_type!r}; supported: Local, {', '.join(PROJECTED_TYPES)}")
 
 
 def load_lanelet_map(osm_path: str, projector_type: str, mgrs_grid: str = "", origin: tuple = (0.0, 0.0, 0.0),
-                     resolution_m: float = 1.0) -> LaneletCenterlines:
-    """The map's lanelets in Autoware's map frame, read as Autoware's map loader reads a map of that projector."""
+                     scale_factor: float = TM_DEFAULT_SCALE, resolution_m: float = 1.0) -> LaneletCenterlines:
+    """The map's lanelets in Autoware's map frame, read as Autoware's map loader reads a map of that projector.
+
+    Autoware projects a TransverseMercator map with the map's scale_factor; the Python binding takes none and uses
+    0.9996. Transverse Mercator coordinates about the origin are proportional to the scale factor, so they are
+    rescaled by scale_factor / 0.9996 (a factor that is not positive is taken as 0.9996)."""
     if projector_type == "Local":
         return LaneletCenterlines(osm_path, resolution_m)
     import lanelet2.io
 
     projector = lanelet2_projector(projector_type, mgrs_grid, origin)
     lanelet_map = lanelet2.io.load(osm_path, projector)
+    scale = 1.0
+    if projector_type == "TransverseMercator" and scale_factor > 0.0:
+        scale = scale_factor / TM_DEFAULT_SCALE
     items = []
     for lanelet in lanelet_map.laneletLayer:
         attributes = dict(lanelet.attributes)
-        left = [(p.x, p.y) for p in lanelet.leftBound]
-        right = [(p.x, p.y) for p in lanelet.rightBound]
+        left = [(p.x * scale, p.y * scale) for p in lanelet.leftBound]
+        right = [(p.x * scale, p.y * scale) for p in lanelet.rightBound]
         if len(left) < 2 or len(right) < 2:
             continue
         items.append((lanelet.id, left, right, attributes.get("turn_direction"),
