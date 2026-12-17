@@ -1,0 +1,4 @@
+# traffic_light.id_map for autoware_carla_interface_v2 on Town10HD_Opt (autoware_carla_scenario's map, revision 5058c668).
+# The interface's own matcher leaves every Town10 light unmatched (two light heads at the same spot for different
+# regulatory elements), and Autoware then holds at the first stop line. Format: <CARLA light OpenDRIVE id>:<group>|<group>,...
+949:9713|9736,954:9759|9782,953:9805|9828,962:9851|9874,945:9897|9920,961:9943|9966,951:10012|9989,952:10035|10058,950:10081|10104,957:10127|10150,958:10173|10196,944:10219|10242,943:10265|10288,959:10304|10320,960:10336|10352
