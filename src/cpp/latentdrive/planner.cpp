@@ -5,6 +5,8 @@
 
 #include "NvInfer.h"
 #include "logger.hpp"
+#include "tensorrt_logger.hpp"
+#include "cuda_utils.hpp"
 #include "utils.hpp"
 
 namespace model {
@@ -43,7 +45,7 @@ class PlannerImpl : public Planner {
   // @brief Deserialize the engine, allocate the IO buffers and bind their
   // device addresses to the execution context
   bool Init(const std::string &engine_path) {
-    logger_ = logger::CreateLogger(logger::Level::kINFO);
+    logger_ = std::make_shared<logger::TensorRTLogger>();
 
     auto engine_data = common::LoadFile(engine_path);
     if (engine_data.empty()) return false;
@@ -227,7 +229,7 @@ class PlannerImpl : public Planner {
   common::cuda::cuda_unique_ptr<float>      dev_status_  = nullptr;
   common::cuda::cuda_unique_ptr<float>      dev_traj_    = nullptr;
 
-  std::shared_ptr<logger::Logger>                          logger_  = nullptr;
+  std::shared_ptr<logger::TensorRTLogger>                  logger_  = nullptr;
   common::cuda::nv_unique_ptr<nvinfer1::IRuntime>          runtime_ = nullptr;
   common::cuda::nv_unique_ptr<nvinfer1::ICudaEngine>       engine_  = nullptr;
   common::cuda::nv_unique_ptr<nvinfer1::IExecutionContext> context_ = nullptr;

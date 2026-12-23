@@ -42,12 +42,20 @@ DEFINE_string(mode, "",
               "Operating mode (options: build-engine, run-package, visualize)");
 
 // Network flags
-DEFINE_string(engine_file, "", "Path to a serialized TensorRT engine");
+DEFINE_string(engine_file, "", "Path to a serialized planner artifact");
 DEFINE_string(onnx_file, "", "Path to the ONNX export (build-engine mode)");
+#ifdef LATENTDRIVE_BACKEND_MIGRAPHX
+DEFINE_string(prec, "fp16", "MIGraphX precision: fp16 (default) or fp32");
+DEFINE_bool(exhaustive_tune, false, "Benchmark more MIGraphX kernel and GEMM candidates during artifact build");
+DEFINE_bool(device_io, false, "Use explicit device buffers and pinned host staging for MIGraphX");
+#else
 DEFINE_string(prec, "fp16", "Engine precision (options: fp32, fp16)");
+#endif
+#ifndef LATENTDRIVE_BACKEND_MIGRAPHX
 DEFINE_bool(pure_fp16, false,
             "Disable the fp32 pin on the planner stage (NOT the validated "
             "recipe; one golden sample lands 0.4 mm over tolerance)");
+#endif
 
 // Input data flags
 DEFINE_string(package_dir, "", "Path to the hand-off test package (workspace/)");
@@ -253,18 +261,19 @@ static void StreamClip(const fs::path &clip_dir, model::planner::Planner &planne
     timer.StartCpu();
     const common::Trajectory pred = planner.ForwardPrepared(status);
     timer.StopCpu("enqueue");
+    if (pred.empty()) LOGF("Inference failed at step %zu", k);
 
     on_step(k, steps[k], status, pred, camera);
   }
 }
 
-// @brief: This function is used to warm the engine up so cuda runtime
+// @brief: This function is used to warm the engine up so accelerator runtime
 // initialization does not pollute the first timed samples
 static void Warmup(model::planner::Planner &planner) {
   const std::vector<float> zeros(planner.VideoNumel(), 0.f);
   const std::vector<float> status(static_cast<std::size_t>(planner.StatusDim()), 0.f);
   for (int i = 0; i < 10; ++i) {
-    planner.Forward(zeros.data(), status);
+    if (planner.Forward(zeros.data(), status).empty()) LOGF("Planner warmup failed");
   }
 }
 
@@ -332,6 +341,7 @@ static int RunPackage() {
       continue;
     }
     const common::Trajectory traj = planner_ptr->Forward(video.data.data(), status.data);
+    if (traj.empty()) LOGF("Inference failed for %s", sample_dir.c_str());
     utils::SaveNpy((sample_dir / FLAGS_out_name).string(), &traj[0].x,
                    {num_waypoints, 3});
 
@@ -709,7 +719,7 @@ static int Visualize() {
                std::vector<cv::Scalar>                 cols;
                // `phase` is optional -- the newer whole-scene exports drop it
                rows.push_back({"LatentDrive",
-                               cv::format("TRT fp16 %dv  %s  %zu/%d  %s", planner_ptr->NumViews(),
+                               cv::format("%dv  %s  %zu/%d  %s", planner_ptr->NumViews(),
                                           FLAGS_clip.c_str(), k,
                                           sequence["n_steps"].get<int>() - 1,
                                           step.value("phase", std::string()).c_str())});
@@ -813,24 +823,34 @@ static int Visualize() {
   return 0;
 }
 
-// @brief: This function builds the engine from the ONNX export through the
-// TensorRT C++ API -- the in-framework equivalent of the trtexec recipe
+// Compile the ONNX export with the selected backend.
 static int BuildEngine() {
   if (FLAGS_onnx_file.empty()) {
     LOGE("--mode=build-engine requires --onnx_file");
     return 2;
   }
+#ifdef LATENTDRIVE_BACKEND_MIGRAPHX
+  if (FLAGS_prec != "fp32" && FLAGS_prec != "fp16") {
+    LOGE("MIGraphX --prec must be fp32 or fp16");
+    return 2;
+  }
+#endif
   planner::BuildParams params;
   params.onnx_path        = FLAGS_onnx_file;
   params.engine_path      = FLAGS_engine_file;
   params.prec             = planner::GetPrecision(FLAGS_prec);
+#ifdef LATENTDRIVE_BACKEND_MIGRAPHX
+  params.exhaustive_tune = FLAGS_exhaustive_tune;
+  params.device_io = FLAGS_device_io;
+#else
   params.pin_planner_fp32 = !FLAGS_pure_fp16;
+#endif
   return planner::BuildEngine(params) ? 0 : 1;
 }
 
 int main(int argc, char *argv[]) {
   gflags::SetUsageMessage(
-      "LatentDrive e2e planner TensorRT tools\n"
+      "LatentDrive e2e planner tools\n"
       "  --mode=build-engine --onnx_file=O   --engine_file=E       ONNX -> engine\n"
       "  --mode=run-package  --engine_file=E --package_dir=DIR     validate + benchmark\n"
       "  --mode=visualize    --engine_file=E --package_dir=DIR     camera overlay + BEV video\n"

@@ -1,0 +1,24 @@
+{
+  "recipes": {
+    "rotary": "latentdrive-rotary60-v1",
+    "tail": "latentdrive-rotary64-tail-v1"
+  },
+  "models": {
+    "camfront": {
+      "source_sha256": "8aa2f982fd0b07aac305d75a6522236c9b307ede7ca09223bb92381035c21659",
+      "replacement_count": 48,
+      "outputs": {
+        "rotary": "26b6a337592c95fb927f0e81bab1d0b9e258bac6dfb296570f4312381ac113c5",
+        "tail": "e5a3ff4910d12d26f0063e8abef6eb22ab521807b196f3b039520b8d1ab4412d"
+      }
+    },
+    "camfront3": {
+      "source_sha256": "15996a4fd6ab6a44a865ee437460bb01088142442f740ba0957730c575a06022",
+      "replacement_count": 144,
+      "outputs": {
+        "rotary": "3d271a6d95e8dfe4a75044047b812514215b49b4ea5dbba2a63309f014309e6c",
+        "tail": "66922596fe2268dbc500c59806ca8f493d10ef229645dc8bc65eb0c4f57641ff"
+      }
+    }
+  }
+}

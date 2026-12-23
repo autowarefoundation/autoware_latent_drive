@@ -1,0 +1,12 @@
+#pragma once
+
+#include <nlohmann/json.hpp>
+
+namespace model::planner {
+
+inline const nlohmann::json &ModelPreparationRegistry() {
+  static const auto registry = nlohmann::json::parse(R"registry(@LATENTDRIVE_MODEL_PREPARATION_DATA@)registry");
+  return registry;
+}
+
+}  // namespace model::planner

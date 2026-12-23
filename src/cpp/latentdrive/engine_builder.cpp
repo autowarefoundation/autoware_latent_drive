@@ -7,7 +7,9 @@
 #include "NvInfer.h"
 #include "NvOnnxParser.h"
 #include "logger.hpp"
+#include "tensorrt_logger.hpp"
 #include "planner_params.hpp"
+#include "cuda_utils.hpp"
 #include "utils.hpp"
 
 namespace model {
@@ -117,7 +119,7 @@ static bool FreezeBatchAxis(IBuilder &builder, INetworkDefinition &network,
 }
 
 bool BuildEngine(const BuildParams &params) {
-  auto logger = logger::CreateLogger(logger::Level::kINFO);
+  auto logger = std::make_shared<logger::TensorRTLogger>();
 
   // TensorRT 10: explicit batch is the only mode, the flag argument is gone
   auto builder = common::cuda::nv_unique_ptr<IBuilder>(createInferBuilder(*logger));
@@ -150,6 +152,10 @@ bool BuildEngine(const BuildParams &params) {
       const int pinned = PinPlannerLayersFp32(*network);
       LOG("Pinned %d planner-stage layers to fp32 (mixed-precision recipe)", pinned);
     }
+  }
+
+  if (params.prec == kFP32) {
+    config->clearFlag(BuilderFlag::kTF32);
   }
 
   LOG("Building the %s engine, this takes a minute or two...",
