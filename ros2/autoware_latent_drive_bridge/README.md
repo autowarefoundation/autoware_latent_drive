@@ -108,3 +108,5 @@ runs. The unit tests need only numpy and pytest.
 colcon build --packages-up-to autoware_latent_drive_bridge
 cd ros2/autoware_latent_drive_bridge && python3 -m pytest test
 ```
+A closed-loop example on CARLA 1.0, with the camera from CARLA or from a world model, is in
+[`samples/autoware_carla`](../../samples/autoware_carla).

@@ -1,0 +1,36 @@
+# carla_canvas configuration: the Sim-Auto world model (cosmos-canvas, FlashDreams engine) renders camera0 and only
+# camera0, and publishes it on Autoware's topic. Both the interface (which spawns camera0) and the scenario runner
+# (which ticks) load carla_canvas with this file, so every tick waits until camera0 is rendered (carla_canvas
+# protocol 3). Replace the <...> value.
+renderer:
+  backend: cosmos_canvas.sim_auto:Cosmos3Renderer
+  endpoint: localhost:50051
+  startup_timeout: 900
+  timeout: 600
+  options:
+    checkpoint: <local snapshot of nvidia/Cosmos3-Nano-Sim-Auto>
+    engine: flashdreams
+    cameras: [camera_front_wide_120fov]
+    caption: >-
+      In bright daylight under a blue sky dotted with small white clouds, the ego vehicle drives along a wide, dry
+      two-way avenue with a double yellow center line and white dashed lane lines. A light-blue sedan is parked at
+      the right curb ahead. Brownstone apartment buildings with front stoops, street trees and lamp posts with
+      colorful museum banners line the right sidewalk, while a tall pale hotel with a blue billboard, a parked
+      truck, blue portable toilets and chain-link fences hung with blue tarps stand on the left. The ego vehicle
+      crosses a stop line and continues straight through a signalized intersection whose traffic signals, on mast
+      arms and corner poles, show green. Beyond it, a building wrapped in scaffolding and green construction fabric
+      stands on the right, and palm trees and a low seafront railing close the end of the street. A few cars drive
+      ahead and on the cross street.
+    horizon_seconds: 90
+    seed: 0
+    resolution: '480'
+    actors: ['vehicle.*', 'walker.pedestrian.*']
+    # the traffic lights' heads from Autoware's map, in the states the interface publishes (read over Cyclone DDS)
+    lanelet2_map: ~/autoware_data/maps/autoware_maps/Town10HD_Opt/lanelet2_map.osm
+    traffic_light_states: /perception/traffic_light_recognition/external/traffic_signals
+    # record_dir: <directory for the generated frames and the world model's control images>
+sensors:
+- {type: sensor.camera.rgb, role_name: camera0}
+ros:
+  backend: cyclonedds  # pip install 'carla-canvas[ros]'; started with Autoware's Cyclone DDS settings (CYCLONEDDS_URI)
+  publish_clock: false  # CARLA publishes /clock
