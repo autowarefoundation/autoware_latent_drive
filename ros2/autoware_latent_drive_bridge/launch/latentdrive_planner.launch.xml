@@ -1,0 +1,84 @@
+<launch>
+  <!--
+    LatentDrive as Autoware's trajectory generator, in place of the diffusion planner of
+    autoware_planning_launch's learning_based_planning/diffusion_planner.launch.xml: the planner
+    node (autoware_latent_drive, TensorRT) and its bridge produce candidate trajectories, and the
+    same trajectory_modifier turns them into /planning/trajectory_generator/trajectory.
+  -->
+  <arg name="latentdrive_engine" default="" description="TensorRT engine of a one-camera LatentDrive model, built with this TensorRT (required with planning_setting:=latentdrive; the default only keeps the other settings from asking for it)"/>
+  <arg name="latentdrive_lanelet2_map_path" default="$(var map_path)/lanelet2_map.osm"/>
+  <arg name="latentdrive_camera_image" default="/sensing/camera/camera0/image"/>
+  <arg name="latentdrive_camera_compressed" default="/sensing/camera/camera0/image_raw/compressed"/>
+  <arg name="latentdrive_max_rate_hz" default="10.0"/>
+  <arg name="latentdrive_start_assist_speed_mps" default="0.0" description="while the ego is below 1.5 m/s, follow the route at this speed instead of the plan (0: off); see bridge_node.py"/>
+  <arg name="latentdrive_out_video" default="$(env ROS_LOG_DIR /tmp)/latentdrive_overlay.mp4" description="the planner's camera overlay (plan drawn on the front camera); empty: none"/>
+
+  <arg name="input_objects_topic_name" default="/perception/object_recognition/objects"/>
+  <arg name="input_pointcloud_topic_name" default="/perception/obstacle_segmentation/pointcloud"/>
+
+  <arg name="trajectory_modifier_param_path"/>
+  <arg name="jerk_filtered_smoother_param_path"/>
+  <arg name="velocity_smoother_param_path"/>
+  <arg name="common_smoother_param_path"/>
+  <arg name="elastic_band_param_path"/>
+  <arg name="trajectory_point_fixer_param_path"/>
+  <arg name="trajectory_extender_param_path"/>
+  <arg name="trajectory_spline_smoother_param_path"/>
+  <arg name="trajectory_qp_smoother_param_path"/>
+  <arg name="trajectory_velocity_optimizer_param_path"/>
+  <arg name="trajectory_kinematic_feasibility_enforcer_param_path"/>
+  <arg name="trajectory_mpt_optimizer_param_path"/>
+  <arg name="trajectory_temporal_mpt_optimizer_param_path"/>
+
+  <node pkg="autoware_latent_drive_bridge" exec="param_holder" name="velocity_smoother" namespace="/planning/scenario_planning" output="screen">
+    <param name="max_velocity" value="16.6"/>
+  </node>
+
+  <group>
+    <push-ros-namespace namespace="trajectory_generator"/>
+    <group>
+      <push-ros-namespace namespace="neural_network_based_planner"/>
+      <node pkg="autoware_latent_drive" exec="latentdrive_node" name="latentdrive_node" output="screen">
+        <param name="engine_file" value="$(var latentdrive_engine)"/>
+        <param name="camera_topics" value="[$(var latentdrive_camera_compressed)]"/>
+        <param name="max_rate_hz" value="$(var latentdrive_max_rate_hz)"/>
+        <param name="show_window" value="false"/>
+        <param name="out_video" value="$(var latentdrive_out_video)"/>
+      </node>
+      <node pkg="autoware_latent_drive_bridge" exec="bridge" name="latentdrive_bridge" output="screen">
+        <param name="lanelet2_map_path" value="$(var latentdrive_lanelet2_map_path)"/>
+        <param name="image_in" value="$(var latentdrive_camera_image)"/>
+        <param name="image_out" value="$(var latentdrive_camera_compressed)"/>
+        <param name="plan_topic" value="latentdrive_node/plan"/>
+        <param name="output_trajectories" value="/planning/generator/latentdrive/candidate_trajectories"/>
+        <param name="output_turn_indicators" value="/planning/turn_indicators_cmd"/>
+        <param name="start_assist_speed_mps" value="$(var latentdrive_start_assist_speed_mps)"/>
+      </node>
+      <include file="$(find-pkg-share autoware_trajectory_modifier)/launch/trajectory_modifier.launch.xml">
+        <arg name="trajectory_modifier_param_path" value="$(find-pkg-share autoware_latent_drive_bridge)/config/trajectory_modifier_latentdrive.param.yaml"/>
+        <arg name="input_trajectories" value="/planning/generator/latentdrive/candidate_trajectories"/>
+        <arg name="input_odometry" value="/localization/kinematic_state"/>
+        <arg name="input_acceleration" value="/localization/acceleration"/>
+        <arg name="input_objects" value="$(var input_objects_topic_name)"/>
+        <arg name="input_pointcloud" value="$(var input_pointcloud_topic_name)"/>
+        <arg name="input_vector_map" value="/map/vector_map"/>
+        <arg name="input_traffic_signals" value="/perception/traffic_light_recognition/traffic_signals"/>
+        <arg name="input_route" value="/planning/mission_planning/route"/>
+        <arg name="output_trajectory" value="/planning/trajectory_generator/trajectory"/>
+        <arg name="output_trajectories" value="/planning/generator/candidate_trajectories"/>
+        <arg name="jerk_filtered_smoother_param_path" value="$(var jerk_filtered_smoother_param_path)"/>
+        <arg name="velocity_smoother_param_path" value="$(var velocity_smoother_param_path)"/>
+        <arg name="common_smoother_param_path" value="$(var common_smoother_param_path)"/>
+        <arg name="elastic_band_param_path" value="$(var elastic_band_param_path)"/>
+        <arg name="trajectory_point_fixer_param_path" value="$(var trajectory_point_fixer_param_path)"/>
+        <arg name="trajectory_extender_param_path" value="$(var trajectory_extender_param_path)"/>
+        <arg name="trajectory_spline_smoother_param_path" value="$(var trajectory_spline_smoother_param_path)"/>
+        <arg name="trajectory_qp_smoother_param_path" value="$(var trajectory_qp_smoother_param_path)"/>
+        <arg name="trajectory_velocity_optimizer_param_path" value="$(var trajectory_velocity_optimizer_param_path)"/>
+        <arg name="trajectory_kinematic_feasibility_enforcer_param_path" value="$(var trajectory_kinematic_feasibility_enforcer_param_path)"/>
+        <arg name="trajectory_mpt_optimizer_param_path" value="$(var trajectory_mpt_optimizer_param_path)"/>
+        <arg name="trajectory_temporal_mpt_optimizer_param_path" value="$(var trajectory_temporal_mpt_optimizer_param_path)"/>
+      </include>
+    </group>
+  </group>
+</launch>
